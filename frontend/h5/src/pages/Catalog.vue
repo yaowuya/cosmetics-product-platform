@@ -2,6 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { acceptResponse, CATALOG_KEY, PRODUCT_PAGE_SIZE, children, inputText, prefs, queryFor, refreshVisibleItems, remember, selectBoard, type BoardView } from '../browse.ts';
 import { publicGet } from '../public-api.ts';
+import { useOpeningGet } from '../use-published-page.ts';
 import { message, type Body, type Catalog, type CatalogNode, type Page, type PublicItem, type PublicPage } from '../../../shared/contracts.ts';
 import { boardIconPaths } from '../../../shared/board-icons.ts';
 import PageContent from '../views/PageContent.vue';
@@ -15,6 +16,7 @@ const fineChoices=computed(()=>view.category?children(nodes.value,view.category)
 const left=ref<HTMLElement|null>(null), right=ref<HTMLElement|null>(null);
 const entries=ref<PublicItem[]>([]), total=ref(0), page=ref(1), busy=ref(false), boot=ref(true), error=ref(''), bootError=ref('');
 const history=prefs(CATALOG_KEY,{board:'',boards:{} as Record<string,BoardView>});
+const openingGet = useOpeningGet();
 let generation=0, debounce:ReturnType<typeof setTimeout>|undefined, controller:AbortController|undefined;
 let activated=false, refreshing=false;
 function store(){if(board.value){history.board=board.value;history.boards[board.value]={...view};remember(CATALOG_KEY,history);}}
@@ -23,13 +25,13 @@ function rememberScroll(){
  if(right.value?.isConnected)view.right=right.value.scrollTop;
  store();
 }
-async function list(append=false,restore=false){
+async function list(append=false,restore=false,get=publicGet){
  clearTimeout(debounce); const run=++generation;controller?.abort();controller=new AbortController();
  const desired=append?page.value+1:1, offset=restore?view.right:0;
  if(!append){entries.value=[];total.value=0;page.value=1;}
  if(!board.value){busy.value=false;return;}
  busy.value=true;error.value='';
- try{const response=await publicGet<Page<PublicItem>>(queryFor(board.value,view.fine||view.category||board.value,view.q,desired),controller.signal);
+ try{const response=await get<Page<PublicItem>>(queryFor(board.value,view.fine||view.category||board.value,view.q,desired),controller.signal);
   if(!response||!acceptResponse(run,generation))return;
   entries.value=append?[...entries.value,...response.items]:response.items;total.value=response.total;page.value=desired;
   if(!append){await nextTick();if(right.value&&acceptResponse(run,generation))right.value.scrollTop=offset;}
@@ -37,12 +39,12 @@ async function list(append=false,restore=false){
 }
 async function changeBoard(id:string,initial=false){
  if(!initial)store();board.value=id;Object.assign(view,selectBoard(nodes.value,id,history.boards[id]));
- const l=view.left, pending=list(false,true);
+ const l=view.left, pending=list(false,true,initial ? openingGet : publicGet);
  await nextTick();if(left.value&&board.value===id)left.value.scrollTop=l;
  await pending;if(board.value===id)store();
 }
 async function load(){boot.value=true;bootError.value='';try{
- const [meta,tree]=await Promise.all([publicGet<PublicPage>('/api/public/pages/catalog'),publicGet<Catalog>('/api/public/catalog')]);
+ const [meta,tree]=await Promise.all([openingGet<PublicPage>('/api/public/pages/catalog'),openingGet<Catalog>('/api/public/catalog')]);
  cover.value=meta?.body??{};nodes.value=tree?.nodes??[];counts.value=tree?.counts??{};
  const selected=boards.value.find(row=>row.id===history.board)??boards.value[0];boot.value=false;
  if(selected)await changeBoard(selected.id,true);

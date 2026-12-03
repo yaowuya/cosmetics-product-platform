@@ -10,7 +10,7 @@ export function publicRequestOptions(signal?: AbortSignal): RequestInit {
   return { method: 'GET', credentials: 'omit', redirect: 'error', ...(signal && { signal }) };
 }
 
-/** 向当前站点读取公开投影；不接受预览数据源或调用方自定义请求方法。 */
-export async function publicGet<T>(path: string, signal?: AbortSignal): Promise<T | undefined> {
-  return readResponse<T>(await fetch(publicPath(path), publicRequestOptions(signal)));
+/** 向当前站点读取公开投影；重试时可重新向网关请求，避免一直读到缓存的拦截页。 */
+export async function publicGet<T>(path: string, signal?: AbortSignal, cache: RequestCache = 'default'): Promise<T | undefined> {
+  return readResponse<T>(await fetch(publicPath(path), { ...publicRequestOptions(signal), cache }));
 }

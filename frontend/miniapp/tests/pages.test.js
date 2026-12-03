@@ -355,19 +355,178 @@ test('case cards use their own thumbnails, stay mounted on tab return, and drop 
   page.onUnload();
 });
 
-test('case distinguishes retryable connection errors from withdrawn detail', async () => {
+test('case distinguishes retryable connection errors from withdrawn detail', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let outcome = new Error('offline');
   const { page,calls,actions } = harness('case', () => outcome);
-  await page.onLoad({id});
+  const opening = page.onLoad({id});
+  for (let retry = 0; retry < 5; retry++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(1000);
+  }
+  await opening;
   assert.equal(page.data.phase,'error');
   outcome = 404;
   await page.onRetry();
   assert.equal(page.data.phase,'missing');
   assert.equal(page.data.detail,null);
   await page.onRetry();
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,7);
   page.onBack();
   assert.deepEqual(actions.at(-1),['switchTab','/pages/cases/index']);
+  page.onUnload();
+});
+
+test('direct product entry can recover on the fifth retry and stops waiting when unloaded', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let remaining = 5;
+  const { page, calls } = harness('product', () => remaining-- ? 403 : { id, body: { name: '产品' } });
+  const opening = page.onLoad({ id });
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await new Promise(setImmediate);
+    assert.equal(calls.length, attempt);
+    assert.equal(page.data.phase, 'loading');
+    t.mock.timers.tick(1000);
+  }
+  await opening;
+  assert.equal(page.data.phase, 'ready');
+  assert.equal(calls.length, 6);
+  page.onUnload();
+
+  const offline = harness('case', () => new Error('offline'));
+  const pending = offline.page.onLoad({ id });
+  await new Promise(setImmediate);
+  offline.page.onUnload();
+  t.mock.timers.tick(10000);
+  await pending;
+  assert.equal(offline.calls.length, 1);
+  assert.equal(offline.page.data.phase, 'loading');
+});
+
+test('catalog retries the initial list after metadata succeeds and leaves later paging single-attempt', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let listReads = 0;
+  const { page } = harness('catalog', url => {
+    if (url.pathname.endsWith('/products') && ++listReads !== 2) return new Error('offline');
+    return directory(url);
+  });
+  const opening = page.onLoad();
+  await new Promise(setImmediate);
+  assert.equal(page.data.configPhase, 'ready');
+  assert.equal(page.data.phase, 'loading');
+  t.mock.timers.tick(1000);
+  await opening;
+  assert.equal(page.data.phase, 'ready');
+  await page.onLoadMore();
+  assert.equal(page.data.phase, 'append-error');
+  assert.equal(listReads, 3);
+  page.onUnload();
+});
+
+test('contact retries a gateway response that does not contain the requested publication', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const replies = [{ message: 'upstream unavailable' }, { page: 'contact', body: {} }];
+  const { page, calls } = harness('contact', () => replies.shift());
+  const opening = page.onLoad();
+  await new Promise(setImmediate);
+  assert.equal(page.data.phase, 'loading');
+  t.mock.timers.tick(1000);
+  await opening;
+  assert.equal(page.data.phase, 'empty');
+  assert.equal(calls.length, 2);
+  page.onUnload();
+});
+
+test('home keeps loading until the published page recovers and stops retrying once it opens', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const failures = [new Error('offline'), 403, '<html>gateway</html>'];
+  const { page, calls } = harness('home', () => failures.length
+    ? failures.shift() : { page: 'home', body: { poster_asset_urls: ['/api/public/media/1'] } });
+  const opening = page.onLoad();
+  await new Promise(setImmediate);
+  page.onShow();
+  page.onHide();
+  t.mock.timers.tick(10000);
+  assert.equal(calls.length, 1);
+  await page.onShow();
+  for (let attempts = 1; attempts <= 3; attempts++) {
+    assert.equal(page.data.phase, 'loading');
+    t.mock.timers.tick(999);
+    assert.equal(calls.length, attempts);
+    t.mock.timers.tick(1);
+    await new Promise(setImmediate);
+  }
+  await opening;
+  assert.equal(page.data.phase, 'ready');
+  t.mock.timers.tick(10000);
+  assert.equal(calls.length, 4);
+  page.onUnload();
+});
+
+test('home offers manual retry after six failed page requests and cancels retries on unload', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { page, calls } = harness('home', () => 403);
+  const opening = page.onLoad();
+  await new Promise(setImmediate);
+  for (let retry = 0; retry < 5; retry++) {
+    assert.equal(page.data.phase, 'loading');
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+  }
+  await opening;
+  assert.equal(page.data.phase, 'error');
+  t.mock.timers.tick(10000);
+  assert.equal(calls.length, 6);
+  const manual = page.retry();
+  await new Promise(setImmediate);
+  assert.equal(page.data.phase, 'loading');
+  page.onUnload();
+  t.mock.timers.tick(10000);
+  await manual;
+  assert.equal(calls.length, 7);
+});
+
+test('home does not retry a missing published page', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { page, calls } = harness('home', () => 404);
+  await page.onLoad();
+  assert.equal(page.data.phase, 'error');
+  t.mock.timers.tick(10000);
+  assert.equal(calls.length, 1);
+  page.onUnload();
+});
+
+test('home retries failed poster rounds without reloading page data and ignores old image events', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { page, calls } = harness('home', () => ({page:'home',body:{poster_asset_urls:['/api/public/media/1']}}));
+  await page.onLoad();
+  page.onShow();
+  const src = page.data.posters[0];
+  const currentImage = () => event({ src, version: page.data.posterVersion });
+  for (let retry = 0; retry < 5; retry++) {
+    const failed = currentImage();
+    page.onPosterError(failed);
+    assert.equal(page.data.phase, 'loading');
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+    assert.equal(page.data.phase, 'ready');
+    assert.equal(page.data.mountedPosters[src], true);
+    page.onPosterError(failed);
+    assert.equal(page.data.phase, 'ready');
+  }
+  page.onPosterError(currentImage());
+  t.mock.timers.tick(10000);
+  assert.equal(page.data.phase, 'error');
+  assert.match(page.data.message, /图片/);
+  assert.equal(calls.length, 1);
+  await page.retry();
+  page.onPosterError(currentImage());
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  page.onPosterLoad(currentImage());
+  t.mock.timers.tick(10000);
+  assert.equal(page.data.phase, 'ready');
+  assert.equal(calls.length, 2);
   page.onUnload();
 });
 

@@ -1,5 +1,6 @@
 /** The mini program's only JSON transport: anonymous reads of the current public projection. */
 const { resolveOrigin } = require('./config');
+const { createOpeningRetry } = require('./opening-retry');
 const PAGES = ['home', 'catalog', 'cases', 'contact'];
 const PAGE_SIZE = 20;
 const MAX_ID = '9223372036854775807';
@@ -31,14 +32,10 @@ function query(values) {
     .map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&');
 }
 
-function checked(condition) {
-  if (!condition) throw problem('contract');
-}
-
 /** Bind a trusted configured origin to fixed JSON routes; reject invalid input before any network call. */
 function createPublicApi({ request, origin }) {
-  function get(path, missingMeansAbsent = false) {
-    if (!origin) return Promise.reject(problem('config'));
+  const opening = createOpeningRetry();
+  function requestOnce(path, missingMeansAbsent) {
     return new Promise((resolve, reject) => {
       try {
         request({
@@ -59,26 +56,31 @@ function createPublicApi({ request, origin }) {
     });
   }
 
+  function get(path, valid, missingMeansAbsent = false) {
+    if (!origin) return Promise.reject(problem('config'));
+    return opening.read(path.split('?')[0], async () => {
+      const result = await requestOnce(path, missingMeansAbsent);
+      if (!valid(result)) throw problem('contract');
+      return result;
+    });
+  }
+
   async function page(name) {
     if (!PAGES.includes(name)) throw problem('input');
-    const result = await get(`/pages/${name}`);
-    checked(result.page === name && record(result.body));
+    const result = await get(`/pages/${name}`, data => data.page === name && record(data.body));
     return result.body;
   }
 
-  async function catalog() {
-    const result = await get('/catalog');
-    checked(Array.isArray(result.nodes) && record(result.counts));
-    return result;
+  function catalog() {
+    return get('/catalog', data => Array.isArray(data.nodes) && record(data.counts));
   }
 
   async function listing(path, filter, number) {
     if (!Number.isSafeInteger(number) || number < 1) throw problem('input');
-    const result = await get(`/${path}?${query({ ...filter, page: number, page_size: PAGE_SIZE })}`);
-    checked(result.page === number && result.page_size === PAGE_SIZE && Number.isSafeInteger(result.total)
+    return get(`/${path}?${query({ ...filter, page: number, page_size: PAGE_SIZE })}`, result =>
+      result.page === number && result.page_size === PAGE_SIZE && Number.isSafeInteger(result.total)
       && result.total >= 0 && Array.isArray(result.items) && result.items.length <= PAGE_SIZE
       && result.items.every(item => record(item) && validId(item.id) && record(item.body)));
-    return result;
   }
 
   async function products(filter, number) {
@@ -95,9 +97,7 @@ function createPublicApi({ request, origin }) {
 
   async function detail(path, id) {
     if (!validId(id)) throw problem('input');
-    const result = await get(`/${path}/${id}`, true);
-    checked(result.id === id && record(result.body));
-    return result;
+    return get(`/${path}/${id}`, data => data.id === id && record(data.body), true);
   }
 
   function mediaUrl(path) {
@@ -120,7 +120,7 @@ function createPublicApi({ request, origin }) {
     return original && variant === `${original}/display-thumbnail` ? variant : original;
   }
 
-  return { page, catalog, products, cases, product: id => detail('products', id), case: id => detail('cases', id), mediaUrl, displayImage,
+  return { opening, page, catalog, products, cases, product: id => detail('products', id), case: id => detail('cases', id), mediaUrl, displayImage,
     thumbnailUrl: value => variantUrl(value, '/thumbnail'),
     catalogThumbnailUrl: value => variantUrl(value, '/catalog-thumbnail') };
 }

@@ -114,12 +114,22 @@ try {
   });
 
   failPosters = true;
+  imageRequests.length = 0;
   await page.reload({ waitUntil: 'domcontentloaded' });
   const posterError = page.getByRole('alert').filter({ hasText: '海报加载失败' });
   await posterError.waitFor();
-  failPosters = false;
+  assert.deepEqual(imageRequests, Array.from({ length: 6 }, () => posterPaths).flat(),
+    '所有海报连续失败时，初始请求和五轮重试均结束才显示错误');
+
+  imageRequests.length = 0;
+  const lastPoster = page.waitForRequest(`${site}${media(3)}`);
   await posterError.getByRole('button', { name: '重试' }).click();
+  await lastPoster;
+  await page.getByRole('status').filter({ hasText: '正在加载海报' }).waitFor();
+  failPosters = false;
   await page.locator('.poster-track img').first().evaluate(node => node.decode());
+  assert.equal(imageRequests.filter(pathname => pathname === media(1)).length, 2,
+    '手动重试开启新周期，短暂失败后自动恢复');
 
   posterOne = holdResponse();
   imageRequests.length = 0;

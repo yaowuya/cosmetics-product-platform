@@ -2,6 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref } from 'vue';
 import { CASE_KEY, inputText, prefs, queryValue, refreshVisibleItems, remember } from '../browse.ts';
 import { publicGet } from '../public-api.ts';
+import { useOpeningGet } from '../use-published-page.ts';
 import { ApiError, message, rows, text, withQuery, type Body, type Page, type PublicItem, type PublicPage } from '../../../shared/contracts.ts';
 import CaseView from '../views/CaseView.vue';
 import PageContent from '../views/PageContent.vue';
@@ -12,16 +13,65 @@ const header=ref<Body>({}), filter=ref(''),q=ref(''),items=ref<PublicItem[]>([])
 const choices=computed(()=>rows(header.value.filters)), loading=ref(true),error=ref('');
 const saved=prefs(CASE_KEY,{filter:'',q:'',scroll:0});let generation=0,timer:ReturnType<typeof setTimeout>|undefined;
 let rechecking=false;
+let listRequest: AbortController | undefined;
 const casePageSize=20;
+const openingGet = useOpeningGet();
 function persist(){if(!detailRoute)remember(CASE_KEY,{filter:filter.value,q:q.value,scroll:content.value?.scrollTop??0});}
-function casePage(tag:string,keyword:string,position:number,size=casePageSize){
-  return publicGet<Page<PublicItem>>(withQuery('/api/public/cases',{tag,q:keyword.trim(),page:position,page_size:size}));
+function casePagePath(tag:string,keyword:string,position:number,size=casePageSize){
+  return withQuery('/api/public/cases',{tag,q:keyword.trim(),page:position,page_size:size});
 }
-async function list(append=false){clearTimeout(timer);const run=++generation;loading.value=true;error.value=''; const target=append?page.value+1:1;if(!append){items.value=[];page.value=1;total.value=0;}
- try{const response=await casePage(filter.value,q.value,target);if(run!==generation||!response)return;items.value=append?[...items.value,...response.items]:response.items;total.value=response.total;page.value=target;}catch(cause){if(run===generation)error.value=message(cause);}finally{if(run===generation)loading.value=false;}}
-async function load(){error.value='';loading.value=true;try{if(detailRoute){const id=queryValue('id');if(!/^[1-9]\d*$/.test(id))throw new ApiError(404,'not_found','内容不存在');detail.value=await publicGet<PublicItem>(`/api/public/cases/${id}`)??null;return;}
- header.value=(await publicGet<PublicPage>('/api/public/pages/cases'))?.body??{};filter.value=choices.value.some(row=>row.key===saved.filter)?saved.filter:'';q.value=saved.q;await list();await nextTick();if(content.value)content.value.scrollTop=saved.scroll;
- }catch(cause){error.value=message(cause);}finally{loading.value=false;}}
+async function list(append = false, get = publicGet) {
+  clearTimeout(timer);
+  const run = ++generation;
+  listRequest?.abort();
+  listRequest = new AbortController();
+  loading.value = true;
+  error.value = '';
+  const target = append ? page.value + 1 : 1;
+  if (!append) {
+    items.value = [];
+    page.value = 1;
+    total.value = 0;
+  }
+  try {
+    const response = await get<Page<PublicItem>>(casePagePath(filter.value, q.value, target), listRequest.signal);
+    if (run !== generation || !response) return;
+    items.value = append ? [...items.value, ...response.items] : response.items;
+    total.value = response.total;
+    page.value = target;
+  } catch (cause) {
+    if (run === generation) error.value = message(cause);
+  } finally {
+    if (run === generation) loading.value = false;
+  }
+}
+async function load() {
+  const run = generation;
+  error.value = '';
+  loading.value = true;
+  try {
+    if (detailRoute) {
+      const id = queryValue('id');
+      if (!/^[1-9]\d*$/.test(id)) throw new ApiError(404, 'not_found', '内容不存在');
+      detail.value = await openingGet<PublicItem>(`/api/public/cases/${id}`) ?? null;
+      return;
+    }
+    header.value = (await openingGet<PublicPage>('/api/public/pages/cases'))?.body ?? {};
+    if (run !== generation) return;
+    filter.value = choices.value.some(row => row.key === saved.filter) ? saved.filter : '';
+    q.value = saved.q;
+    const initialList = list(false, openingGet);
+    const listRun = generation;
+    await initialList;
+    await nextTick();
+    if (listRun === generation && content.value) content.value.scrollTop = saved.scroll;
+  } catch (cause) {
+    if (run === generation) error.value = message(cause);
+  } finally {
+    // Once the list starts, its current search owns the loading indicator.
+    if (run === generation) loading.value = false;
+  }
+}
 
 /** Refresh the visible slice in place, unless the visitor chooses a newer filter or search. */
 async function refresh(){
@@ -36,7 +86,7 @@ async function refresh(){
     const lastPage=tag===filter.value?page.value:1;
     const keyword=q.value;
     const result=await refreshVisibleItems(lastPage*casePageSize,
-      (position,size)=>casePage(tag,keyword,position,size),()=>run===generation);
+      (position,size)=>publicGet<Page<PublicItem>>(casePagePath(tag,keyword,position,size)),()=>run===generation);
     if(!result||run!==generation)return;
     header.value=nextHeader;
     filter.value=tag;
@@ -52,12 +102,12 @@ function search(event: InputEvent | CompositionEvent) {
   if ('isComposing' in event && event.isComposing) return;
   const value = inputText(event);
   if (q.value === value) return;
-  ++generation; clearTimeout(timer); q.value = value; loading.value = true; items.value = []; persist();
+  ++generation; listRequest?.abort(); clearTimeout(timer); q.value = value; loading.value = true; items.value = []; persist();
   timer = setTimeout(() => void list(), 160);
 }
 function select(value:string){filter.value=value;persist();void list();}
 function reset(){q.value='';select('');}
-onMounted(load);onActivated(refresh);onBeforeUnmount(()=>{++generation;clearTimeout(timer);persist();});
+onMounted(load);onActivated(refresh);onBeforeUnmount(()=>{++generation;listRequest?.abort();clearTimeout(timer);persist();});
 </script>
 <template>
  <div class="mobile-page"><main ref="content" class="mobile-main cases-page" @scroll="persist">

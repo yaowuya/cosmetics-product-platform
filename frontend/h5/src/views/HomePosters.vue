@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue';
+import { MAX_OPENING_RETRIES, OPENING_RETRY_DELAY_MS } from '../use-published-page.ts';
 
 const props = defineProps<{ sources: unknown; preview?: boolean }>();
 const rotationDelay = 4000;
@@ -12,6 +13,7 @@ const activeTab = ref(true);
 const reduced = ref(false);
 const elapsed = ref(false);
 const generation = ref(0);
+const retryCount = ref(0);
 const requested = reactive(new Set<number>());
 const loaded = reactive(new Set<number>());
 const failed = reactive(new Set<string>());
@@ -28,6 +30,8 @@ const following = computed(() => posters.value[nextIndex.value]);
 const canRotate = computed(() => posters.value.length > 1 && (props.preview || loaded.has(current.value?.position))
   && activeTab.value && !held.value && !reading.value && !hidden.value && !reduced.value);
 const nextReady = computed(() => props.preview || loaded.has(following.value?.position));
+const canRetry = computed(() => !props.preview && posters.value.length === 0
+  && failed.size > 0 && retryCount.value < MAX_OPENING_RETRIES);
 
 /** Keep requested images mounted so an automatic or manual return can reuse the decoded original. */
 function requestPosters() {
@@ -69,7 +73,7 @@ async function onImageLoad(position: number, src: string, event: Event) {
   const image = event.currentTarget as HTMLImageElement;
   try {
     await image.decode?.();
-    if (image.isConnected) loaded.add(position);
+    if (tracker.value?.contains(image)) loaded.add(position);
   } catch {
     onImageError(src, image);
   }
@@ -77,7 +81,7 @@ async function onImageLoad(position: number, src: string, event: Event) {
 
 /** Keep the visible slide selected when a different image fails, even if its index moves. */
 function onImageError(src: string, image: HTMLImageElement) {
-  if (!image.isConnected || failed.has(src)) return;
+  if (!tracker.value?.contains(image) || failed.has(src)) return;
   const active = current.value?.position;
   failed.add(src);
   const retained = posters.value.findIndex(poster => poster.position === active);
@@ -86,8 +90,9 @@ function onImageError(src: string, image: HTMLImageElement) {
   void nextTick(() => scrollSlide(index.value, true));
 }
 
-/** Reset request and event identity together on retry or when a new publication is shown. */
-function reset() {
+/** A new publication or a manual retry starts a fresh budget; automatic retries carry the count forward. */
+function reset(retries = 0) {
+  retryCount.value = retries;
   generation.value++;
   requested.clear();
   loaded.clear();
@@ -119,7 +124,13 @@ function schedule() {
 }
 
 watch([posters, current, () => loaded.size], requestPosters, { immediate: true });
-watch(() => props.sources, reset);
+watch(() => props.sources, () => reset());
+// Only retry a fully failed set. Pausing a cached tab also pauses its retry budget.
+watch(() => canRetry.value && activeTab.value && !hidden.value, (retry, _, onCleanup) => {
+  if (!retry) return;
+  const pending = setTimeout(() => reset(retryCount.value + 1), OPENING_RETRY_DELAY_MS);
+  onCleanup(() => clearTimeout(pending));
+});
 watch([current, following, canRotate], schedule);
 watch([elapsed, nextReady], ([idle, ready]) => {
   if (idle && ready && canRotate.value) scrollSlide(nextIndex.value);
@@ -162,8 +173,9 @@ onBeforeUnmount(() => {
       </article>
     </div>
     <p v-else-if="failed.size === 0 || preview" class="h5-empty">暂无展示海报</p>
+    <p v-else-if="canRetry" class="h5-empty" role="status">正在加载海报…</p>
     <div v-else class="h5-empty" role="alert">
-      海报加载失败 <component :is="'button'" class="h5-soft" type="button" @click="reset">重试</component>
+      海报加载失败 <component :is="'button'" class="h5-soft" type="button" @click="reset()">重试</component>
     </div>
     <nav v-if="posters.length > 1" class="poster-dots" aria-label="海报翻页">
       <component :is="'button'" v-for="(poster, i) in posters" :key="poster.position" :aria-label="`查看第 ${i + 1} 张海报`"

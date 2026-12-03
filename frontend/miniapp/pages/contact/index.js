@@ -42,6 +42,7 @@ Page({
   /** 服务示例不依赖网络；联系资料只读已发布的 business_contact。 */
   onLoad() {
     const api = pageApi(wx);
+    this._opening = api.opening;
     this._copyAttempt = 0;
     this._resource = createResource({
       load: async () => {
@@ -64,13 +65,14 @@ Page({
       render: patch => this.setData(patch),
     });
     this._refreshOnShow = afterFirstShow(() => this._resource.refresh({quiet:true}));
-    return this._resource.refresh();
+    return this._opening.run(() => this._resource.refresh());
   },
 
   onShow() { return this._refreshOnShow(); },
 
   /** 忽略离开页面后可能到达的请求和复制回调。 */
   onUnload() {
+    this._opening.cancel();
     this._copyAttempt += 1;
     this._resource.dispose();
   },

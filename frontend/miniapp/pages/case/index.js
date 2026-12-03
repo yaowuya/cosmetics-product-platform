@@ -8,6 +8,7 @@ Page({
 
   onLoad(options = {}) {
     const api = pageApi(wx);
+    this._opening = api.opening;
     this.resource = createResource({
       // The public API validates the original string ID and never issues a request for invalid input.
       load: async () => caseView(await api.case(options.id), api.mediaUrl),
@@ -16,7 +17,7 @@ Page({
         ? { ...state, detail: null, imageFailed: false }
         : state),
     });
-    return this.resource.refresh();
+    return this._opening.run(() => this.resource.refresh());
   },
 
   onRetry() {
@@ -34,6 +35,7 @@ Page({
   },
 
   onUnload() {
+    this._opening.cancel();
     this.resource.dispose();
   },
 });

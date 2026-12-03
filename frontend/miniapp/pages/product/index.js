@@ -7,6 +7,7 @@ Page({
   data:{ phase:'loading', message:'', detail:null, coverFailed:false, failedGallery:{}, galleryVersion:0, fallback:'' },
   onLoad(options = {}) {
     const api = pageApi(wx);
+    this._opening = api.opening;
     this._alive = true;
     this._resource = createResource({
       load: async () => productView(await api.product(options.id),api.mediaUrl),
@@ -15,7 +16,7 @@ Page({
       }),
       onReady: detail => this.setData({detail}),
     });
-    return this._resource.refresh();
+    return this._opening.run(() => this._resource.refresh());
   },
   onRetry() { return this._resource.refresh(); },
   onBack() { backToTab(wx,'/pages/catalog/index'); },
@@ -34,5 +35,5 @@ Page({
       if (this._alive && this.data.detail && this.data.detail.formula === fallback) this.setData({fallback});
     });
   },
-  onUnload() { this._alive = false; this._resource.dispose(); },
+  onUnload() { this._alive = false; this._opening.cancel(); this._resource.dispose(); },
 });

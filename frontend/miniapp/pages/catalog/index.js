@@ -42,7 +42,7 @@ Page({
       },
     });
     this._refreshOnShow = afterFirstShow(() => this.revalidateDirectory());
-    return this.loadDirectory();
+    return this._api.opening.run(() => this.loadDirectory());
   },
 
   onShow() { return this._refreshOnShow(); },
@@ -249,6 +249,7 @@ Page({
     if (url) wx.navigateTo({url});
   },
   onUnload() {
+    this._api.opening.cancel();
     this._bootVersion++;
     this._scrollVersions.left++;
     this._scrollVersions.right++;

@@ -31,7 +31,7 @@ Page({
       render: state => this.setData(state),
     });
     this._refreshOnShow = afterFirstShow(() => this.revalidateCases());
-    return this.reload();
+    return api.opening.run(() => this.reload());
   },
 
   onShow() { return this._refreshOnShow(); },
@@ -146,6 +146,7 @@ Page({
   },
 
   onUnload() {
+    this.api.opening.cancel();
     this.configRun++;
     this.paging.dispose();
   },

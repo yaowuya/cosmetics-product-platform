@@ -1,5 +1,6 @@
 /** 首页只展示公开海报；切换 Tab 时保留阅读位置，不保留轮播倒计时。 */
 const { pageApi } = require('../../lib/public-api');
+const { MAX_RETRIES } = require('../../lib/opening-retry');
 const { homeView } = require('../../lib/model');
 const { createResource, afterFirstShow } = require('../../lib/page-feedback');
 
@@ -10,53 +11,70 @@ const nextPosterIndex = (current, count) => (current + 1) % count;
 Page({
   data: { phase: 'loading', message: '', posters: [], current: 0, mountedPosters: {}, posterVersion: 0 },
 
-  /** 新建页面实例时请求当前发布结果；空数组交给共享空态。 */
+  /** 启动时自动重试首页读取；成功后仅在所有首屏海报都失效时再试图片。 */
   onLoad() {
     const api = pageApi(wx);
+    this._opening = api.opening;
     this._reading = new Set();
     this._loadedPosters = new Set();
+    this._imageRetries = MAX_RETRIES;
     this._resource = createResource({
       load: async () => {
         const posters = homeView(await api.page('home'), api.mediaUrl);
         return posters.length ? posters : null;
       },
-      onReady: posters => this._applyPosters(posters),
-      onEmpty: () => this._applyPosters([]),
+      onReady: posters => {
+        // 接口恢复后，图片使用独立的重试次数和已经读到的海报地址。
+        if (this._imageRetries !== null) this._publishedPosters = posters;
+        this._applyPosters(posters);
+      },
+      onEmpty: () => {
+        this._imageRetries = null;
+        this._applyPosters([]);
+      },
       render: patch => {
+        if (patch.phase === 'error') this._imageRetries = null;
         this.setData(patch);
         this._schedule();
       },
     });
-    this._refreshOnShow = afterFirstShow(() => this._resource.refresh({quiet:true}));
-    return this._resource.refresh();
+    this._refreshOnShow = afterFirstShow(() => {
+      if (this._imageRetries === null) return this._resource.refresh({quiet:true});
+    });
+    return this._opening.run(() => this._resource.refresh());
   },
 
   /** 返回 Tab 时从完整的空闲间隔开始，原位置仍保留。 */
   onShow() {
     this._visible = true;
     this._schedule();
+    this._opening.resume();
     return this._refreshOnShow();
   },
 
-  /** 不依赖隐藏时尚未分发的 touchend 事件。 */
+  /** 隐藏页面时暂停轮播和已排队的重试，并清除可能尚未释放的触摸状态。 */
   onHide() {
     this._visible = false;
     this._held = false;
     this._clearTimer();
+    this._opening.pause();
   },
 
   /** 页面销毁时同时屏蔽迟到的资源结果和计时器。 */
   onUnload() {
     this.onHide();
+    this._opening.cancel();
     this._resource.dispose();
+    this._resource = null;
   },
 
-  /** 重试重新读取发布结果，允许重新加载此前失败的图片。 */
+  /** 用户主动重试时开启新一轮读取，允许重新加载此前失败的图片。 */
   retry() {
+    this._imageRetries = MAX_RETRIES;
     this._reading.clear();
     this._loadedPosters.clear();
     this.setData({ posters: [], current: 0, mountedPosters: {}, posterVersion: this.data.posterVersion + 1 });
-    return this._resource.refresh();
+    return this._opening.run(() => this._resource.refresh());
   },
 
   /** 触碰海报或页码立即暂停，交由原生组件区分横向与纵向手势。 */
@@ -97,6 +115,7 @@ Page({
     const { src } = event.currentTarget.dataset;
     if (!this._isCurrentImage(event) || this._loadedPosters.has(src)) return;
     this._loadedPosters.add(src);
+    this._imageRetries = null;
     const { posters, current } = this.data;
     if (src === posters[current]) {
       const { mountedPosters } = this._posterPatch(posters,current);
@@ -105,7 +124,7 @@ Page({
     this._schedule();
   },
 
-  /** 跳过断图；若当前图未失败则保留其身份，而不是旧数组下标。 */
+  /** 跳过单张断图，首屏候选全部失败时按原发布顺序重新挂载。 */
   onPosterError(event) {
     if (!this._isCurrentImage(event)) return;
     const { src } = event.currentTarget.dataset;
@@ -116,9 +135,18 @@ Page({
     this._reading.delete(src);
     this._loadedPosters.delete(src);
     const patch = this._posterPatch(remaining,next);
-    this.setData(remaining.length
-      ? patch
-      : { ...patch, phase: 'error', message: '图片加载失败，请检查连接后重试。' });
+    if (!remaining.length) {
+      if (this._imageRetries > 0) {
+        this._imageRetries--;
+        patch.phase = 'loading';
+        void this._retryPosters();
+      } else {
+        this._imageRetries = null;
+        patch.phase = 'error';
+        patch.message = '图片加载失败，请检查连接后重试。';
+      }
+    }
+    this.setData(patch);
     this._schedule();
   },
 
@@ -148,7 +176,13 @@ Page({
   _isCurrentImage(event) {
     const { src, version } = event.currentTarget.dataset;
     // 重试可能重新拉到同一 URL，旧节点的延迟事件不能移除新图片。
-    return version === this.data.posterVersion && !!this.data.mountedPosters[src];
+    return this._resource && version === this.data.posterVersion && !!this.data.mountedPosters[src];
+  },
+
+  async _retryPosters() {
+    const version = this.data.posterVersion;
+    if (!await this._opening.wait() || !this._resource || version !== this.data.posterVersion) return;
+    this.setData({ ...this._posterPatch(this._publishedPosters, 0), phase: 'ready', posterVersion: version + 1 });
   },
 
   _goTo(index) {
