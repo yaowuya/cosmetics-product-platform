@@ -1,32 +1,31 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { text, type PublicItem } from '../../../shared/contracts.ts';
+import { getFormulaCodes, getProductTemplate } from '../../../shared/product-presentation.ts';
 import { copyText, goBack } from '../platform.ts';
 import ProductDetailImage from './ProductDetailImage.vue';
-const props=defineProps<{item:PublicItem;mode:'card'|'detail';preview?:boolean}>();
-const display=computed(()=>text(props.item.body.name,'未命名产品'));
-const code=computed(()=>text(props.item.body.formula_no));
-const photo=computed(()=>text(props.item.body.cover_asset_url));
+
+const props = defineProps<{ item: PublicItem; mode: 'card' | 'detail'; preview?: boolean; imageOnly?: boolean }>();
+const body = computed(() => props.item.body);
+const display = computed(() => text(body.value.name, '未命名产品'));
+const template = computed(() => getProductTemplate(body.value));
+const squareDetail = computed(() => template.value !== 'standard');
+const packagingCard = computed(() => props.imageOnly || (props.preview && squareDetail.value));
+const cover = computed(() => text(body.value.cover_asset_url));
 const longImages = computed(() => {
-  const urls = props.item.body.detail_asset_urls;
-  const originals = Array.isArray(urls) ? urls : [props.item.body.detail_asset_url];
+  const urls = body.value.detail_asset_urls;
+  const originals = Array.isArray(urls) ? urls : [body.value.detail_asset_url];
   return originals.map(url => text(url)).filter(Boolean);
 });
 const square = computed(() => {
-  const published = props.preview ? '' : text(props.item.body.catalog_image_url);
+  const published = props.preview ? '' : text(body.value.catalog_image_url);
   if (published) return published;
-  const legacy = text(props.item.body.thumbnail_asset_url);
+  const legacy = text(body.value.thumbnail_asset_url);
   // Older API responses can alias the detail cover under the thumbnail field.
-  return legacy === photo.value ? '' : legacy;
+  return legacy === cover.value && !(props.preview && squareDetail.value) ? '' : legacy;
 });
-const thumbnail = computed(() => {
-  if (props.preview) return '';
-  if (square.value) {
-    const src = text(props.item.body.cover_thumbnail_url);
-    // Older backends derived this same field from the wide cover, without an explicit catalog image.
-    return square.value === props.item.body.catalog_image_url && src === `${square.value}/thumbnail` ? src : '';
-  }
-  const generated = props.item.body.catalog_thumbnail_url;
+const generatedSquare = computed(() => {
+  const generated = body.value.catalog_thumbnail_url;
   if (typeof generated !== 'string') return '';
   const match = /^\/api\/public\/media\/([1-9]\d{0,18})\/catalog-thumbnail$/.exec(generated);
   if (!match || match[0] !== generated) return '';
@@ -34,11 +33,57 @@ const thumbnail = computed(() => {
   // The generated-only route may return a placeholder-triggering 404, never the detail cover.
   return id.length < 19 || id <= '9223372036854775807' ? generated : '';
 });
+const thumbnail = computed(() => {
+  if (props.preview) return '';
+  if (!square.value) return generatedSquare.value;
+  const src = text(body.value.cover_thumbnail_url);
+  // Historical backends also used this field for a derivative of the wide cover.
+  return square.value === body.value.catalog_image_url && src === `${square.value}/thumbnail` ? src : '';
+});
+const detailPhoto = computed(() => {
+  if (!squareDetail.value) return cover.value;
+  // Private previews receive the saved square directly. Historical published covers can provide a square derivative.
+  return props.preview ? text(body.value.thumbnail_asset_url) : text(body.value.catalog_image_url) || generatedSquare.value;
+});
+
 const failedImages = ref<string[]>([]);
 const cardPhoto = computed(() => [thumbnail.value, square.value].find(src => src && !failedImages.value.includes(src)) ?? '');
-const copyFallback=ref(false), notice=ref('');
-const details=[['benefit','功效'],['ingredients','核心成分'],['highlights','产品亮点']];
-async function copy(){if(await copyText(code.value)){notice.value='配方编号已复制';}else copyFallback.value=true;}
+const fieldOrder = {
+  standard: [['benefit', '功效'], ['ingredients', '核心成分'], ['highlights', '产品亮点'],
+    ['formula_codes', '配方编号'], ['production_status', '是否生产过']],
+  medical: [['benefit', '功效'], ['structure', '结构组成'], ['applicable_scope', '适用范围'],
+    ['registration_no', '医疗器械注册证编号'], ['dosage_form', '剂型']],
+  export: [['benefit', '功效'], ['formula_codes', '配方编码'], ['ingredients', '核心成分'], ['description', '产品描述']],
+} as const;
+const fields = computed(() => fieldOrder[template.value]);
+const codes = computed(() => {
+  if (template.value === 'standard') return getFormulaCodes(body.value);
+  const code = template.value === 'medical' ? text(body.value.registration_no) : text(body.value.formula_no);
+  return code ? [{ code, label: undefined }] : [];
+});
+const copyFallback = ref<{ code: string; label: string; trigger: HTMLElement | null } | null>(null);
+const copyInput = ref<HTMLTextAreaElement | null>(null);
+const notice = ref('');
+
+/** Each action passes just the selected code to the clipboard and to the manual fallback. */
+async function copy(code: string, label: string, event: Event) {
+  const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  notice.value = '';
+  if (await copyText(code)) {
+    notice.value = `${label}已复制`;
+    return;
+  }
+  copyFallback.value = { code, label, trigger };
+  await nextTick();
+  copyInput.value?.focus();
+  copyInput.value?.select();
+}
+
+function closeCopyFallback() {
+  const trigger = copyFallback.value?.trigger;
+  copyFallback.value = null;
+  trigger?.focus();
+}
 
 watch([thumbnail, square], () => { failedImages.value = []; });
 
@@ -49,17 +94,68 @@ function onCardImageError(event: Event) {
 }
 </script>
 <template>
- <component :is="preview?'div':'a'" v-if="mode==='card'" class="product-card" :href="preview?undefined:`/products?id=${item.id}`"><img v-if="cardPhoto" :key="cardPhoto" class="product-thumb" :src="cardPhoto" alt="" loading="lazy" @error="onCardImageError"><span v-else class="product-thumb no-image" aria-hidden="true"></span><div class="product-copy"><strong>{{display}}</strong><p>{{text(item.body.short_benefit)}}</p></div></component>
- <article v-else class="detail-view">
-  <header class="detail-header"><component :is="'button'" v-if="!preview" class="mobile-icon" type="button" aria-label="返回产品目录" @click="goBack('/catalog')">‹</component><span v-else class="detail-spacer"></span><span>产品详情</span><span class="detail-spacer"></span></header>
-  <img v-if="photo" :src="photo" :alt="display" class="detail-photo">
-  <section class="detail-info"><span class="detail-label">产品名称</span><h1>{{display}}</h1><dl class="detail-fields"><div v-for="[key,label] in details" :key="key"><dt>{{label}}</dt><dd>{{text(item.body[key],'—')}}</dd></div><div><dt>配方编号</dt><dd><strong>{{code||'—'}}</strong><component :is="'button'" v-if="code" type="button" class="h5-soft" @click="copy">复制</component></dd></div><div><dt>是否生产过</dt><dd><span class="h5-pill">{{text(item.body.production_status,'待确认')}}</span></dd></div></dl></section>
-  <ProductDetailImage v-for="(src, index) in longImages" :key="`${index}:${src}`" :src="src" :preview="preview"
-    :alt="`${display} · 产品详情长图${longImages.length > 1 ? ` ${index + 1}` : ''}`"/>
-  <p v-if="notice" class="h5-note" role="status">{{notice}}</p><div v-if="copyFallback" class="h5-overlay" role="dialog" aria-modal="true" aria-label="复制配方编号" @click.self="copyFallback=false"><section class="h5-dialog"><h2>复制内容</h2><p>可长按选择配方编号。</p><textarea :value="code" readonly aria-label="待复制的配方编号"></textarea><component :is="'button'" type="button" class="h5-soft" @click="copyFallback=false">完成</component></section></div>
- </article>
+  <component :is="preview ? 'div' : 'a'" v-if="mode === 'card'" class="product-card"
+    :class="{ 'packaging-card': packagingCard }" :href="preview ? undefined : `/products?id=${item.id}`"
+    :aria-label="packagingCard ? `查看${display}详情` : undefined">
+    <img v-if="cardPhoto" :key="cardPhoto" class="product-thumb" :src="cardPhoto" alt="" loading="lazy" @error="onCardImageError">
+    <span v-else class="product-thumb no-image" aria-hidden="true"></span>
+    <div v-if="!packagingCard" class="product-copy"><strong>{{ display }}</strong><p>{{ text(body.short_benefit) }}</p></div>
+  </component>
+  <article v-else class="detail-view">
+    <header class="detail-header">
+      <component :is="'button'" v-if="!preview" class="mobile-icon" type="button" aria-label="返回产品目录" @click="goBack('/catalog')">‹</component>
+      <span v-else class="detail-spacer"></span><span>产品详情</span><span class="detail-spacer"></span>
+    </header>
+    <img v-if="detailPhoto" :src="detailPhoto" :alt="display" class="detail-photo" :class="{ 'packaging-photo': squareDetail }">
+    <div v-else-if="squareDetail" class="detail-photo packaging-photo no-image" aria-hidden="true"></div>
+    <section class="detail-info">
+      <span class="detail-label">产品名称</span><h1>{{ display }}</h1>
+      <dl class="detail-fields" :class="{ 'medical-fields': template === 'medical' }">
+        <div v-for="[key, label] in fields" :key="key" :class="{ 'multi-code-field': key === 'formula_codes' && codes.length > 1 }">
+          <dt>{{ label }}</dt>
+          <dd v-if="key === 'formula_codes' || key === 'registration_no'">
+            <div v-for="(entry, index) in codes" :key="index" class="code-row">
+              <span><span v-if="entry.label">（{{ entry.label }}）</span><strong>{{ entry.code }}</strong></span>
+              <component :is="'button'" type="button" class="h5-soft" :aria-label="`复制${label} ${entry.code}`"
+                @click="copy(entry.code, label, $event)">复制</component>
+            </div>
+            <template v-if="!codes.length">—</template>
+          </dd>
+          <dd v-else-if="key === 'production_status'"><span class="h5-pill">{{ text(body.production_status, '待确认') }}</span></dd>
+          <dd v-else>{{ text(body[key], '—') }}</dd>
+        </div>
+      </dl>
+      <p v-if="notice" class="copy-notice" role="status">{{ notice }}</p>
+    </section>
+    <div v-if="longImages.length" :class="{ 'product-posters': squareDetail }">
+      <h2 v-if="squareDetail">产品海报</h2>
+      <ProductDetailImage v-for="(src, index) in longImages" :key="`${index}:${src}`" :src="src" :preview="preview"
+        :alt="`${display} · ${squareDetail ? '产品海报' : '产品详情长图'}${longImages.length > 1 ? ` ${index + 1}` : ''}`"/>
+    </div>
+    <div v-if="copyFallback" class="h5-overlay" role="dialog" aria-modal="true" :aria-label="`复制${copyFallback.label}`"
+      @click.self="closeCopyFallback" @keydown.esc="closeCopyFallback">
+      <section class="h5-dialog">
+        <h2>复制内容</h2><p>可长按选择{{ copyFallback.label }}。</p>
+        <component :is="'textarea'" ref="copyInput" :value="copyFallback.code" readonly :aria-label="`待复制的${copyFallback.label}`"/>
+        <component :is="'button'" type="button" class="h5-soft" @click="closeCopyFallback">完成</component>
+      </section>
+    </div>
+  </article>
 </template>
 
 <style scoped>
 img.product-thumb { object-fit: contain; background: #fff; }
+.product-card.packaging-card { display: block; min-height: 0; padding: 0; }
+.packaging-card .product-thumb { display: block; width: 100%; }
+.detail-photo.packaging-photo { aspect-ratio: 1; object-fit: contain; }
+.detail-fields.medical-fields > div { grid-template-columns: 108px minmax(0, 1fr); }
+.detail-fields > .multi-code-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.code-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 36px; }
+.code-row > span { min-width: 0; }
+.code-row .h5-soft { flex: none; margin: 0; }
+.multi-code-field .code-row { min-height: 42px; border-top: 1px solid var(--h5-line); }
+.copy-notice { margin-top: 8px; }
+.product-posters { background: var(--h5-soft); border-top: 1px solid var(--h5-line); }
+.product-posters h2 { font-size: 14px; font-weight: 500; padding: 14px 18px; }
+.product-posters > :deep(.detail-long-slot + .detail-long-slot) { margin-top: 8px; }
 </style>

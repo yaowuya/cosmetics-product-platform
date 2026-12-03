@@ -68,6 +68,17 @@ export async function upload(file:File):Promise<{id:string;url:string}> {
   return request('/api/admin/media','POST',data);
 }
 
+/** Reject a rectangular packaging upload before saving bytes to the media library. */
+export async function requireSquareImage(file:File):Promise<void> {
+  const url=URL.createObjectURL(file), image=new Image();
+  try {
+    image.src=url;
+    await image.decode().catch(()=>{throw new ApiError(422,'invalid_image','无法读取这张图片，请重新选择。');});
+    if(image.naturalWidth!==image.naturalHeight)throw new ApiError(422,'invalid_image_dimensions',
+      `请上传 1:1 产品包装图。所选图片为 ${image.naturalWidth} × ${image.naturalHeight} 像素。`);
+  } finally {URL.revokeObjectURL(url);}
+}
+
 /** Keep the working copy intact on 409; the user must explicitly reload or merge. */
 export function useEditor() {
   const item=ref<Item|null>(null), body=ref<Body>({}), places=ref<string[]>([]), pending=ref<Record<string,string>>({});
@@ -77,10 +88,10 @@ export function useEditor() {
   onBeforeRouteLeave(()=>!dirty.value||globalThis.confirm('还有未保存的修改。确定离开吗？'));
   function accept(next:Item){item.value=next;body.value=editableBody(next);places.value=[...next.place_ids];pending.value={};conflict.value=false;saveIssues.value=[];}
   async function load(path:string){busy.value=true;error.value='';try{accept(await request<Item>(path));}catch(cause){error.value=message(cause);}finally{busy.value=false;}}
-  async function save(collection?:'products'|'cases'){
+  async function save(collection?:'products'|'cases', content=body.value){
     busy.value=true;error.value='';note.value='';conflict.value=false;saveIssues.value=[];
     try{
-      const next=item.value?await request<Item>(`/api/admin/items/${item.value.id}/draft`,'PUT',{expected_revision:item.value.revision,body:body.value,place_ids:places.value}):await request<Item>(`/api/admin/${collection}`,'POST',{body:body.value,place_ids:places.value});
+      const next=item.value?await request<Item>(`/api/admin/items/${item.value.id}/draft`,'PUT',{expected_revision:item.value.revision,body:content,place_ids:places.value}):await request<Item>(`/api/admin/${collection}`,'POST',{body:content,place_ids:places.value});
       accept(next);note.value='草稿已保存，线上版本未改变。';return next;
     }catch(cause){
       error.value=message(cause);
@@ -90,10 +101,10 @@ export function useEditor() {
     }
     finally{busy.value=false;}
   }
-  async function choose(event:Event, apply:(id:string)=>void){
+  async function choose(event:Event, apply:(id:string)=>void, validate?:(file:File)=>Promise<void>){
     const input=event.currentTarget as HTMLInputElement, file=input.files?.[0]; if(!file)return;
     busy.value=true;error.value='';
-    try{const next=await upload(file);pending.value={...pending.value,[next.id]:next.url};apply(next.id);}
+    try{if(validate)await validate(file);const next=await upload(file);pending.value={...pending.value,[next.id]:next.url};apply(next.id);}
     catch(cause){error.value=message(cause);}finally{busy.value=false;input.value='';}
   }
   return {item,body,places,pending,busy,error,note,conflict,dirty,saveIssues,accept,load,save,choose};

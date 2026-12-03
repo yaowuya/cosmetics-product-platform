@@ -13,6 +13,7 @@ from app.models import Asset, Draft
 from app.repositories import releases
 from app.repositories.items import get_draft
 from app.schemas.content import catalog_thumbnail_source
+from app.schemas.products import GALLERY_BOUNDS
 from app.schemas.releases import PublishDraft
 from app.services.auth import publisher_now
 from app.services.checks import review_snapshot
@@ -35,6 +36,16 @@ def _read_receipt(db: Session, actor_id: int, item_id: int, data: PublishDraft) 
     return event.details["receipt"]
 
 
+def _without_unregistered_cover(db: Session, body: dict) -> dict:
+    """Retain a registered private cover without creating an invalid release-asset reference."""
+    if body.get("product_template") in GALLERY_BOUNDS:
+        cover = body.get("cover_asset_id")
+        if cover and db.get(Asset, int(cover)) is None:
+            # The cover is irrelevant to this template, so only its registration matters to history.
+            return {key: value for key, value in body.items() if key != "cover_asset_id"}
+    return body
+
+
 def _commit_one(db: Session, actor_id: int, item_id: int, data: PublishDraft) -> tuple[dict, _ThumbnailJob | None]:
     # Lock the actor, shared directory/header, target, then request key. Even a replay
     # must still have publishing rights, but must not require the now-consumed draft.
@@ -54,6 +65,8 @@ def _commit_one(db: Session, actor_id: int, item_id: int, data: PublishDraft) ->
 
     # Eligibility required a draft, and every draft writer takes the same target lock.
     assert snapshot is not None
+    if item.kind == "product":
+        snapshot = _without_unregistered_cover(db, snapshot)
     draft = cast(Draft, get_draft(db, item_id))
     release = releases.install_snapshot(db, item, draft, actor_id, source, check["place_ids"],
                                         asset_ids(snapshot), body=snapshot)

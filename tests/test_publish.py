@@ -1,6 +1,13 @@
 """Verify one real publication transaction and an idempotent lost-receipt retry."""
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.models import Account, Asset, ContentItem, DirectoryNode, Draft, DraftPlace, Release
+from app.schemas.releases import PublishDraft
+from app.services import checks
+from app.services.publish import publish_one
 
 
 def test_publish_receipt(mysql_engine, monkeypatch):
@@ -65,3 +72,55 @@ def test_publish_receipt(mysql_engine, monkeypatch):
             db.execute(text("DELETE FROM audit WHERE actor_id=:a"), {"a": actor})
             db.execute(text("DELETE FROM `session` WHERE account_id=:a"), {"a": actor})
             db.execute(text("DELETE FROM account WHERE id=:a"), {"a": actor})
+
+
+def test_specialized_publish_ignores_dangling_private_cover_but_retains_registered_cover(mysql_engine, monkeypatch, tmp_path):
+    """A template change must not fail at the release FK or erase a registered private image."""
+    monkeypatch.setenv("ASSET_ROOT", str(tmp_path))
+    Image.new("RGB", (16, 16)).save(tmp_path / "square.png")
+    with Session(mysql_engine, expire_on_commit=False) as db, db.begin():
+        actor = Account(login="specialized-publisher", password_hash="fixture", can_edit=True,
+                        can_publish=True, must_change_password=False)
+        place = DirectoryNode()
+        db.add_all((actor, place))
+        db.flush()
+        square = Asset(storage_key="square.png", bytes=1, mime="image/png", created_by=actor.id)
+        retained = Asset(storage_key="old-cover.png", bytes=1, mime="image/png", created_by=actor.id)
+        db.add_all((square, retained))
+        db.flush()
+        product_ids = []
+        for cover in ("9223372036854775807", str(retained.id)):
+            item = ContentItem(kind="product", revision=1)
+            db.add(item)
+            db.flush()
+            body = {"product_template": "medical", "name": "示例", "benefit": "功效", "structure": "结构",
+                    "applicable_scope": "范围", "registration_no": "MED-1", "dosage_form": "敷料",
+                    "thumbnail_asset_id": str(square.id), "detail_asset_ids": [str(square.id)], "cover_asset_id": cover}
+            db.add(Draft(item_id=item.id, body=body, edited_by=actor.id))
+            db.flush()
+            db.add(DraftPlace(item_id=item.id, node_id=place.id))
+            product_ids.append(item.id)
+
+    monkeypatch.setattr(checks, "active_directory", lambda _db: {str(place.id): {}})
+    try:
+        for index, (item_id, cover) in enumerate(zip(product_ids, (None, str(retained.id)))):
+            with Session(mysql_engine) as db:
+                receipt = publish_one(db, actor.id, item_id,
+                                      PublishDraft(expected_revision="1", request_key=f"specialized-private-cover-{index}"))
+                release = db.get(Release, int(receipt["release_id"]))
+                assert release.body.get("cover_asset_id") == cover
+                ids = set(db.scalars(text("SELECT asset_id FROM release_asset WHERE release_id=:id"), {"id": release.id}))
+                assert ids == ({square.id, retained.id} if cover else {square.id})
+    finally:
+        with mysql_engine.begin() as db:
+            for item_id in product_ids:
+                db.execute(text("UPDATE content_item SET live_id=NULL WHERE id=:id"), {"id": item_id})
+                for table in ("release_place", "release_asset"):
+                    db.execute(text(f"DELETE FROM {table} WHERE release_id IN (SELECT id FROM `release` WHERE item_id=:id)"),
+                               {"id": item_id})
+                db.execute(text("DELETE FROM `release` WHERE item_id=:id"), {"id": item_id})
+                db.execute(text("DELETE FROM content_item WHERE id=:id"), {"id": item_id})
+            db.execute(text("DELETE FROM audit WHERE actor_id=:id"), {"id": actor.id})
+            db.execute(text("DELETE FROM asset WHERE created_by=:id"), {"id": actor.id})
+            db.execute(text("DELETE FROM directory_node WHERE id=:id"), {"id": place.id})
+            db.execute(text("DELETE FROM account WHERE id=:id"), {"id": actor.id})
