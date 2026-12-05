@@ -24,7 +24,9 @@ export async function runRevisions(h){
     const idpath=`/api/admin/items/${item.id}`;await h.observe(other,'PUT',idpath+'/draft',()=>button(other,'保存草稿').click(),409);
     await other.getByRole('alert').waitFor();assert.equal(await field(other,'案例亮点').inputValue(),local);
     await h.observe(h.P,'POST',idpath+'/publish',()=>button(h.P,'确认发布').click(),409);
-    await h.observe(h.V,'GET',`/api/public/cases/${item.id}`,()=>h.open(h.V,'/cases/detail?id='+item.id),404);
+    // H5 公开案例页已下线；未发布条目的匿名详情改由同源页面直接读取公开接口确认。
+    await h.open(h.V,'/');
+    await h.observe(h.V,'GET',`/api/public/cases/${item.id}`,()=>h.V.evaluate(id=>fetch(`/api/public/cases/${id}`),item.id),404);
     const read=await(await h.observe(h.E,'GET',idpath,()=>h.open(h.E,route))).json();assert.equal(read.draft.highlight,priv);assert.equal(read.live,null);
     return `案例 ${item.id}：另一会话保存修订 ${updated.revision} 后，旧保存和旧发布均 409；本地未保存文字保留，匿名详情 404`;
   });

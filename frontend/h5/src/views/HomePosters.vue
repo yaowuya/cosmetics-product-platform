@@ -57,6 +57,12 @@ function scrollSlide(to: number, immediate = false) {
   track.scrollTo({ left, behavior: reduced.value || immediate ? 'instant' : 'smooth' });
 }
 
+/** 箭头与圆点走同一条吸附轨道，首尾循环；目标图片的请求仍由 current 的监听负责。 */
+function step(delta: number) {
+  if (posters.value.length < 2) return;
+  scrollSlide((index.value + delta + posters.value.length) % posters.value.length);
+}
+
 function scrolled() {
   const track = tracker.value;
   if (!track?.clientWidth) return;
@@ -161,8 +167,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="company-page" aria-label="首页">
-    <div v-if="posters.length" ref="tracker" class="poster-track" role="region" aria-label="首页长图轮播"
+  <section class="company-page" :aria-label="preview ? '首页海报草稿' : '热门新品'">
+    <div v-if="posters.length" ref="tracker" class="poster-track" role="region" aria-label="海报长图轮播"
       @scroll="scrolled" @pointerdown="hold" @wheel="wheel" @focusin="held = true" @focusout="release">
       <article v-for="(poster, i) in posters" :key="`${generation}:${poster.position}`" class="poster-slide"
         @scroll="i === index && (reading = ($event.currentTarget as HTMLElement).scrollTop > 2)">
@@ -177,6 +183,9 @@ onBeforeUnmount(() => {
     <div v-else class="h5-empty" role="alert">
       海报加载失败 <component :is="'button'" class="h5-soft" type="button" @click="reset()">重试</component>
     </div>
+    <!-- 字面 button 会被 uni-app 编译成内置组件，键盘不可聚焦；动态组件渲染原生按钮，与圆点一致。 -->
+    <component :is="'button'" v-if="posters.length > 1" class="poster-arrow poster-prev" type="button" aria-label="上一张" @click="step(-1)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg></component>
+    <component :is="'button'" v-if="posters.length > 1" class="poster-arrow poster-next" type="button" aria-label="下一张" @click="step(1)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></component>
     <nav v-if="posters.length > 1" class="poster-dots" aria-label="海报翻页">
       <component :is="'button'" v-for="(poster, i) in posters" :key="poster.position" :aria-label="`查看第 ${i + 1} 张海报`"
         :aria-current="i === index ? 'true' : undefined" type="button" @click="scrollSlide(i)"></component>

@@ -1,4 +1,46 @@
 import { withQuery, type CatalogNode, type Page, type PublicItem } from '../../shared/contracts.ts';
+import type { FormulaCode } from '../../shared/product-presentation.ts';
+
+export type ReadCardCodes = (id: string) => Promise<FormulaCode[] | undefined>;
+
+/** 一次目录浏览内共用编号请求；离开目录后结束队列，下次激活重新检查发布内容。 */
+export function createCardCodeReader(read: (id: string, signal: AbortSignal) => Promise<FormulaCode[] | undefined>) {
+  const controller = new AbortController();
+  const cached = new Map<string, FormulaCode[]>();
+  const pending = new Map<string, ReturnType<ReadCardCodes>>();
+  // 快速滚动时也只并行补四款，且不保留产品的完整详情。
+  const slots = Array.from({ length: 4 }, () => Promise.resolve());
+  let nextSlot = 0;
+
+  const load: ReadCardCodes = id => {
+    if (controller.signal.aborted) return Promise.resolve(undefined);
+    const saved = cached.get(id);
+    if (saved) return Promise.resolve(saved);
+    const existing = pending.get(id);
+    if (existing) return existing;
+
+    const slot = nextSlot;
+    nextSlot = (nextSlot + 1) % slots.length;
+    const job = slots[slot].then(async () => {
+      if (controller.signal.aborted) return undefined;
+      const codes = await read(id, controller.signal);
+      if (controller.signal.aborted) return undefined;
+      if (codes) {
+        cached.set(id, codes);
+        // 保留最近一轮访问的 100 款，和目录刷新单批 API 上限一致。
+        const oldest = cached.keys().next().value;
+        if (cached.size > 100 && oldest !== undefined) cached.delete(oldest);
+      }
+      return codes;
+    }).catch(() => undefined).finally(() => { pending.delete(id); });
+
+    pending.set(id, job);
+    slots[slot] = job.then(() => undefined);
+    return job;
+  };
+
+  return { load, dispose() { controller.abort(); cached.clear(); } };
+}
 
 /** Use the current node's complete enabled path, not a guessed label or demo hierarchy. */
 export function children(nodes:CatalogNode[],id:string|null) {
@@ -52,7 +94,6 @@ export function selectBoard(nodes:CatalogNode[], board:string, saved?:Partial<Bo
 }
 
 export const CATALOG_KEY='showcase/catalog-view';
-export const CASE_KEY='showcase/cases-view';
 /** Persist only browse preferences for this tab, never content, identities or capabilities. */
 export function prefs<T>(key:string,fallback:T):T {
   try { const value=sessionStorage.getItem(key);return value?{...fallback,...JSON.parse(value) as T}:fallback; } catch{return fallback;}

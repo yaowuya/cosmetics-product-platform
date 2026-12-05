@@ -142,7 +142,8 @@ onMounted(()=>{void load();if(product.value)void loadNodes();});
    <el-table-column label="操作" min-width="218"><template #default="{row}"><div class="actions">
      <button type="button" class="btn small" @click="openItemDialog(row.id,'view')">查看</button>
      <button v-if="!row.archived_at" type="button" class="btn small" @click="openItemDialog(row.id)">编辑</button>
-     <RouterLink v-if="!row.archived_at&&(row.draft||row.live_id)" :to="`/${collection}/${row.id}`" class="btn link small">H5 预览</RouterLink>
+     <!-- H5 的公开案例已下线；案例有草稿时才提供预览。 -->
+     <RouterLink v-if="!row.archived_at&&(row.draft||(product&&row.live_id))" :to="`/${collection}/${row.id}`" class="btn link small">H5 预览</RouterLink>
      <button v-if="!row.archived_at" type="button" class="btn small" :disabled="loading||!account?.can_publish||!row.draft" @click="openRelease(row)">发布</button>
      <button v-if="row.live_id" class="btn small" :disabled="!account?.can_publish" @click="retire(row,'unlist')">下架</button><button v-if="canArchive(row)" class="btn small" :disabled="!account?.can_publish" @click="retire(row,'archive')">归档</button>
      <button v-if="canDelete(row)" class="btn small" @click="retire(row,'delete')">删除草稿</button><RouterLink v-if="row.has_history" :to="`/items/${row.id}/history`" class="btn link small">历史版本</RouterLink>

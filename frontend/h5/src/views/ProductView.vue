@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onDeactivated, ref, shallowRef, watch, watchEffect } from 'vue';
 import { text, type PublicItem } from '../../../shared/contracts.ts';
-import { getFormulaCodes, getProductTemplate } from '../../../shared/product-presentation.ts';
+import { getDisplayedProductCodes, getProductTemplate, type FormulaCode } from '../../../shared/product-presentation.ts';
+import type { ReadCardCodes } from '../browse.ts';
 import { copyText, goBack } from '../platform.ts';
 import ProductDetailImage from './ProductDetailImage.vue';
 
-const props = defineProps<{ item: PublicItem; mode: 'card' | 'detail'; preview?: boolean }>();
+const props = defineProps<{ item: PublicItem; mode: 'card' | 'detail'; preview?: boolean; loadCodes?: ReadCardCodes }>();
 const body = computed(() => props.item.body);
 const display = computed(() => text(body.value.name, '未命名产品'));
 const template = computed(() => getProductTemplate(body.value));
@@ -60,11 +61,62 @@ const fieldOrder = {
   export: [['benefit', '功效'], ['formula_codes', '配方编码'], ['ingredients', '核心成分'], ['description', '产品描述']],
 } as const;
 const fields = computed(() => fieldOrder[template.value]);
-const codes = computed(() => {
-  if (template.value === 'standard') return getFormulaCodes(body.value);
-  const code = template.value === 'medical' ? text(body.value.registration_no) : text(body.value.formula_no);
-  return code ? [{ code, label: undefined }] : [];
-});
+const codes = computed(() => getDisplayedProductCodes(body.value));
+const card = ref<HTMLElement | null>(null);
+const tabActive = ref(true);
+const cardDetail = shallowRef<{ id: string; load: ReadCardCodes; codes: FormulaCode[] }>();
+const resolvedCodes = computed(() => cardDetail.value?.id === props.item.id && cardDetail.value.load === props.loadCodes
+  ? cardDetail.value.codes : undefined);
+const cardCodes = computed(() => codes.value.length ? codes.value : resolvedCodes.value ?? []);
+
+onActivated(() => { tabActive.value = true; });
+onDeactivated(() => { tabActive.value = false; });
+
+/** 旧版 WebView 没有 IntersectionObserver 时，通过目录滚动容器检测同一可见区域。 */
+function watchCardVisibility(anchor: HTMLElement, visible: () => void): () => void {
+  if (typeof IntersectionObserver === 'function') {
+    const observer = new IntersectionObserver(([entry]) => { if (entry?.isIntersecting) visible(); });
+    observer.observe(anchor);
+    return () => observer.disconnect();
+  }
+  const scroller = anchor.closest('.catalog-results');
+  let frame = 0;
+  function queueCheck() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const bounds = anchor.getBoundingClientRect();
+      const clip = scroller?.getBoundingClientRect();
+      if (bounds.height && bounds.bottom > Math.max(0, clip?.top ?? 0)
+        && bounds.top < Math.min(window.innerHeight, clip?.bottom ?? window.innerHeight)) visible();
+    });
+  }
+  scroller?.addEventListener('scroll', queueCheck, { passive: true });
+  window.addEventListener('resize', queueCheck);
+  queueCheck();
+  return () => {
+    cancelAnimationFrame(frame);
+    scroller?.removeEventListener('scroll', queueCheck);
+    window.removeEventListener('resize', queueCheck);
+  };
+}
+
+/** 卡片可见时才调用目录的共享读取器；换卡时丢弃旧结果，共用的请求由目录负责取消。 */
+watchEffect(onCleanup => {
+  const anchor = card.value;
+  const load = props.loadCodes;
+  const id = props.item.id;
+  if (!anchor || !load || props.preview || !tabActive.value || codes.value.length || resolvedCodes.value) return;
+  let current = true;
+  const stop = watchCardVisibility(anchor, () => {
+    if (!current) return;
+    stop();
+    void load(id).then(received => {
+      if (current && received) cardDetail.value = { id, load, codes: received };
+    });
+  });
+  onCleanup(() => { current = false; stop(); });
+}, { flush: 'post' });
 const copyFallback = ref<{ code: string; label: string; trigger: HTMLElement | null } | null>(null);
 const copyInput = ref<HTMLTextAreaElement | null>(null);
 const notice = ref('');
@@ -98,11 +150,17 @@ function onCardImageError(event: Event) {
 }
 </script>
 <template>
-  <component :is="preview ? 'div' : 'a'" v-if="mode === 'card'" class="product-card"
+  <component :is="preview ? 'div' : 'a'" v-if="mode === 'card'" ref="card" class="product-card"
     :href="preview ? undefined : `/products?id=${item.id}`">
     <img v-if="cardPhoto" :key="cardPhoto" class="product-thumb" :src="cardPhoto" alt="" loading="lazy" @error="onCardImageError">
     <span v-else class="product-thumb no-image" aria-hidden="true"></span>
-    <div class="product-copy"><strong>{{ display }}</strong><p v-if="cardBenefit">{{ cardBenefit }}</p></div>
+    <div class="product-copy">
+      <strong>{{ display }}</strong>
+      <p v-if="cardBenefit">{{ cardBenefit }}</p>
+      <span v-if="cardCodes.length" class="product-code">
+        <span class="product-code-number">{{ cardCodes[0].code }}</span><span v-if="cardCodes.length > 1"> +{{ cardCodes.length - 1 }}</span>
+      </span>
+    </div>
   </component>
   <article v-else class="detail-view">
     <header class="detail-header">
@@ -147,16 +205,16 @@ function onCardImageError(event: Event) {
 </template>
 
 <style scoped>
-img.product-thumb { object-fit: contain; background: #fff; }
+img.product-thumb { background: var(--surface-container-lowest); }
 .detail-photo.packaging-photo { aspect-ratio: 1; object-fit: contain; }
 .detail-fields.medical-fields > div { grid-template-columns: 108px minmax(0, 1fr); }
 .detail-fields > .multi-code-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .code-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 36px; }
 .code-row > span { min-width: 0; }
 .code-row .h5-soft { flex: none; margin: 0; }
-.multi-code-field .code-row { min-height: 42px; border-top: 1px solid var(--h5-line); }
-.copy-notice { margin-top: 8px; }
-.product-posters { background: var(--h5-soft); border-top: 1px solid var(--h5-line); }
-.product-posters h2 { font-size: 14px; font-weight: 500; padding: 14px 18px; }
-.product-posters > :deep(.detail-long-slot + .detail-long-slot) { margin-top: 8px; }
+.multi-code-field .code-row { min-height: 42px; border-top: 1px solid var(--outline-variant); }
+.copy-notice { margin-top: var(--space-sm); color: var(--secondary); }
+.product-posters { background: var(--surface-container-low); border-top: 1px solid var(--outline-variant); }
+.product-posters h2 { font-size: 14px; font-weight: 600; padding: var(--space-md) var(--page-margin); }
+.product-posters > :deep(.detail-long-slot + .detail-long-slot) { margin-top: var(--space-sm); }
 </style>

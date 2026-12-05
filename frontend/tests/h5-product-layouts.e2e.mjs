@@ -53,11 +53,12 @@ const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
   args: ['--disable-crash-reporter', '--disable-breakpad', '--disable-gpu'],
 } : { channel: 'chrome', headless: true });
 
-async function assertCatalogueCard(card, { name, subtitle, imageUrl }) {
+async function assertCatalogueCard(card, { name, subtitle, imageUrl, code }) {
   await card.waitFor();
   assert.deepEqual(await card.locator('.product-copy strong').allTextContents(), [name]);
   if (subtitle) assert.equal(await card.locator('.product-copy p').textContent(), subtitle);
   else assert.equal(await card.locator('.product-copy p').count(), 0);
+  if (code) assert.equal((await card.locator('.product-code').textContent()).trim(), code);
   const image = card.locator('img');
   assert.equal(await image.getAttribute('src'), imageUrl);
   await image.evaluate(node => node.decode());
@@ -67,11 +68,10 @@ async function assertCatalogueCard(card, { name, subtitle, imageUrl }) {
   assert.ok(textBox.x > photoBox.x + photoBox.width, '产品文字显示在包装图旁边');
 }
 
-async function assertCompactCatalogueRows(first, second) {
-  const firstImage = await first.locator('img').boundingBox();
-  const secondImage = await second.locator('img').boundingBox();
-  const gap = secondImage.y - firstImage.y - firstImage.height;
-  assert.ok(gap >= 0 && gap <= 12, `相邻商品缩略图之间留白应不超过 12px，实测 ${gap}px`);
+async function assertCatalogueCardSpacing(first, second) {
+  const a = await first.boundingBox();
+  const b = await second.boundingBox();
+  assert.ok(Math.abs(b.y - a.y - a.height - 12) <= 1, '相邻卡片边框间保留 12px 间距');
 }
 
 async function assertDetailCover(image, src, heightPerWidth) {
@@ -124,7 +124,7 @@ try {
   const medCard = page.locator('.product-card[href="/products?id=2"]');
   const searchInput = page.locator('.h5-search input');
   const waitForQuery = q => page.waitForResponse(response => new URL(response.url()).searchParams.get('q') === q);
-  const medicalCardCopy = { name: medical.body.name, subtitle: medical.body.short_benefit, imageUrl: media('30') };
+  const medicalCardCopy = { name: medical.body.name, subtitle: medical.body.short_benefit, imageUrl: media('30'), code: 'MED-01' };
   await assertCatalogueCard(medCard, medicalCardCopy);
   await page.getByRole('button', { name: '二类', exact: true }).click();
   await assertCatalogueCard(medCard, medicalCardCopy);
@@ -137,17 +137,17 @@ try {
   await page.getByRole('button', { name: '外贸', exact: true }).click();
   const exportCard = page.locator('.product-card[href="/products?id=3"]');
   const exportCardCopy = {
-    name: exported.body.name, subtitle: exported.body.short_benefit, imageUrl: media('40'),
+    name: exported.body.name, subtitle: exported.body.short_benefit, imageUrl: media('40'), code: 'EX-01',
   };
   const legacyCard = page.locator('.product-card[href="/products?id=4"]');
   await assertCatalogueCard(exportCard, exportCardCopy);
   await assertCatalogueCard(legacyCard, {
-    name: legacy.body.name, imageUrl: legacy.body.catalog_thumbnail_url,
+    name: legacy.body.name, imageUrl: legacy.body.catalog_thumbnail_url, code: 'EX-OLD',
   });
   assert.equal(await exportCard.locator('img').evaluate(image => getComputedStyle(image).objectFit), 'contain');
-  await assertCompactCatalogueRows(exportCard, legacyCard);
+  await assertCatalogueCardSpacing(exportCard, legacyCard);
   await page.setViewportSize({ width: 430, height: 760 });
-  await assertCompactCatalogueRows(exportCard, legacyCard);
+  await assertCatalogueCardSpacing(exportCard, legacyCard);
   await page.setViewportSize({ width: 320, height: 760 });
   await Promise.all([waitForQuery('EX-01'), searchInput.fill('EX-01')]);
   await assertCatalogueCard(exportCard, exportCardCopy);
@@ -172,10 +172,9 @@ try {
   await copyButtons.first().waitFor();
   assert.equal(await copyButtons.count(), 6);
   const singleLine = await page.locator('.code-row > span').evaluateAll(entries => entries.every(entry => {
-    const range = document.createRange();
-    range.selectNodeContents(entry);
-    const tops = [...range.getClientRects()].map(rect => rect.top);
-    return Math.max(...tops) - Math.min(...tops) <= 2;
+    // Label and monospace code can have different ascenders while occupying the same line.
+    const lineHeight = Number.parseFloat(getComputedStyle(entry).lineHeight);
+    return entry.getBoundingClientRect().height < lineHeight * 1.5;
   }));
   assert.ok(singleLine, '320px 窄屏中每条配方编码与相名同一行显示');
   for (const button of await copyButtons.all()) await button.click();

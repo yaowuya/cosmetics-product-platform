@@ -22,3 +22,11 @@ export function getFormulaCodes(body: Body): FormulaCode[] {
     return [label ? { label, code } : { code }];
   });
 }
+
+/** 只取当前模板用于对外展示的编号，保持配方明细顺序和旧单编号兼容。 */
+export function getDisplayedProductCodes(body: Body): FormulaCode[] {
+  const template = getProductTemplate(body);
+  if (template === 'standard') return getFormulaCodes(body);
+  const code = text(template === 'medical' ? body.registration_no : body.formula_no);
+  return code ? [{ code }] : [];
+}

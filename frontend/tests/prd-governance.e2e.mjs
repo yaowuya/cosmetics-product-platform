@@ -45,14 +45,10 @@ export async function runGovernance(h) {
     await row.waitFor();
     return row;
   }
+  /** H5 不再有公开案例页；公开可见性改为在同源页面里直接读取真实公开接口。 */
   async function publicCases(term) {
-    await h.observe(V, 'GET', '/api/public/cases', () => h.open(V, '/cases'));
-    const result = await listRead(V, '/api/public/cases', { q: term, tag: null }, async () => {
-      await V.locator('.cases-tools input').fill(term);
-      await button(V, '精选案例').click();
-    });
-    await V.locator(result.total ? '.case-results .case-card' : '.case-results .h5-empty strong').first().waitFor();
-    return result;
+    await h.open(V, '/');
+    return listRead(V, '/api/public/cases', { q: term, tag: null }, () => V.evaluate(q => fetch(`/api/public/cases?q=${encodeURIComponent(q)}`), term));
   }
   async function audit(page, kind, id) {
     await h.open(page, '/admin/accounts');
@@ -105,7 +101,6 @@ export async function runGovernance(h) {
     assert.equal(receipt.id, created.id);
     const visible = await publicCases(name);
     assert.deepEqual(visible.items.map(i => [i.id, i.body.highlight]), [[created.id, edited]]);
-    await V.locator('.case-card').getByText(edited, { exact: true }).waitFor();
     const untouched = await getItem(E, 'cases', other.id);
     assert.equal(untouched.revision, other.revision); assert.deepEqual(untouched.draft, other.draft);
     assert.ok(!untouched.live_id && !untouched.has_history);
@@ -149,13 +144,13 @@ export async function runGovernance(h) {
     const online = await singleRow(P, 'cases', name, name, item.id);
     assert.equal(await button(online, '删除草稿').count(), 0); assert.equal(await button(online, '归档').count(), 0);
     assert.deepEqual((await publicCases(name)).items.map(i => i.id), [item.id]);
-    const oldLink = await V.locator('.case-card').getAttribute('href');
+    const oldLink = `/api/public/cases/${item.id}`;
     const offline = await (await h.observe(P, 'POST', `${itemPath(item.id)}/unlist`, () => button(online, '下架').click())).json();
     assert.ok(!offline.live_id && offline.has_history && !offline.archived_at);
     const removed = await singleRow(P, 'cases', name, name, item.id);
     assert.equal(await button(removed, '删除草稿').count(), 0);
     assert.equal((await publicCases(name)).total, 0);
-    await h.observe(V, 'GET', `/api/public/cases/${item.id}`, () => h.open(V, oldLink), 404);
+    await h.observe(V, 'GET', oldLink, () => V.evaluate(path => fetch(path), oldLink), 404);
     const archived = await (await h.observe(P, 'POST', `${itemPath(item.id)}/archive`, () => button(removed, '归档').click())).json();
     assert.ok(archived.archived_at && !archived.live_id);
     assert.equal((await searchList(P, 'cases', name)).total, 0);
@@ -180,7 +175,7 @@ export async function runGovernance(h) {
     const before = await openList(E, 'products');
     const catalog = async () => (await h.observe(V, 'GET', '/api/public/catalog', () => h.open(V, '/catalog'))).json();
     const { counts } = await catalog();
-    const header = await (await h.observe(V, 'GET', '/api/public/pages/cases', () => h.open(V, '/cases'))).json();
+    const header = await (await h.observe(V, 'GET', '/api/public/pages/cases', () => V.evaluate(() => fetch('/api/public/pages/cases')))).json();
     const tag = header.body.filters?.at(-1);
     h.require(tag?.key && tag?.label, '需要一个已发布的案例筛选分类');
     const item = await h.createCase(E, { name, brand, category: tag.key, highlight: t('14独立项目亮点') });
@@ -189,19 +184,12 @@ export async function runGovernance(h) {
     assert.equal((await openList(E, 'products')).total, before.total);
     assert.equal((await searchList(E, 'products', name)).total, 0);
     assert.deepEqual((await catalog()).counts, counts, '案例发布不应改变任何目录节点的产品数');
-    await publicCases(brand);
-    const chip = button(V, tag.label);
-    const filtered = await listRead(V, '/api/public/cases', { q: brand, tag: tag.key }, () => chip.click());
-    assert.equal(await chip.getAttribute('aria-pressed'), 'true');
+    const filtered = await listRead(V, '/api/public/cases', { q: brand, tag: tag.key }, () =>
+      V.evaluate(([q, tag]) => fetch(`/api/public/cases?q=${encodeURIComponent(q)}&tag=${encodeURIComponent(tag)}`), [brand, tag.key]));
     assert.equal(filtered.total, 1); assert.deepEqual(filtered.items.map(i => i.id), [item.id]);
-    const results = V.locator('.case-results');
-    await results.locator('a.case-featured').getByText(name, { exact: true }).waitFor();
-    assert.equal(await results.locator('.case-card').count(), 1);
-    assert.equal(await results.locator('.case-grid,.cases-grid-title').count(), 0);
-    await results.locator('a.case-featured').click();
-    await V.getByRole('heading', { name, exact: true }).waitFor();
-    assert.equal(await V.locator('.detail-view a[href*="/products"]').count(), 0);
-    return '独立定制案例可发布并打开详情；产品总数、各目录计数未变，产品列表也无同名条目；按品牌筛至一条只展示精选卡，无空网格。';
+    const detail = await (await h.observe(V, 'GET', `/api/public/cases/${item.id}`, () => V.evaluate(id => fetch(`/api/public/cases/${id}`), item.id))).json();
+    assert.equal(detail.body.product_name, name);
+    return '独立定制案例可发布并可从公开接口读取详情；产品总数、各目录计数未变，产品列表也无同名条目；按品牌和分类筛选只命中一条。';
   });
 
   await h.runCase('PRD-15', async () => {
@@ -230,7 +218,7 @@ export async function runGovernance(h) {
       await card.waitFor(); await card.evaluate(img => img.decode());
       assert.equal(new URL(await card.getAttribute('src'), h.base).href, u.href);
       assert.equal(await V.locator('.contact-service').count(), 3);
-      await button(V, '合作咨询').click();
+      await button(V, '预约配方师沟通').click();
       const modal = V.getByRole('dialog', { name: '联系商务合作' });
       const qr = modal.getByAltText('长按保存商务二维码');
       await qr.waitFor(); await qr.evaluate(img => img.decode());
