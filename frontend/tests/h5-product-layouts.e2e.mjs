@@ -67,6 +67,13 @@ async function assertCatalogueCard(card, { name, subtitle, imageUrl }) {
   assert.ok(textBox.x > photoBox.x + photoBox.width, '产品文字显示在包装图旁边');
 }
 
+async function assertCompactCatalogueRows(first, second) {
+  const firstImage = await first.locator('img').boundingBox();
+  const secondImage = await second.locator('img').boundingBox();
+  const gap = secondImage.y - firstImage.y - firstImage.height;
+  assert.ok(gap >= 0 && gap <= 12, `相邻商品缩略图之间留白应不超过 12px，实测 ${gap}px`);
+}
+
 async function assertDetailCover(image, src, heightPerWidth) {
   assert.equal(await image.getAttribute('src'), src);
   await image.evaluate(node => node.decode());
@@ -106,7 +113,7 @@ try {
       return route.fulfill({ json: { id: '2', revision, kind: 'product', config_slot: null, place_ids: ['2'], body, media_urls } });
     }
     if (/^\/api\/(?:public|admin)\/media\//.test(pathname)) {
-      const width = /\/(?:28|29|39)$/.test(pathname) ? 450 : 300;
+      const width = /\/(?:28|29|39|40)$/.test(pathname) ? 450 : 300;
       return route.fulfill({ contentType: 'image/svg+xml',
         body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="300"><rect width="100%" height="100%" fill="lightblue"/></svg>` });
     }
@@ -132,10 +139,16 @@ try {
   const exportCardCopy = {
     name: exported.body.name, subtitle: exported.body.short_benefit, imageUrl: media('40'),
   };
+  const legacyCard = page.locator('.product-card[href="/products?id=4"]');
   await assertCatalogueCard(exportCard, exportCardCopy);
-  await assertCatalogueCard(page.locator('.product-card[href="/products?id=4"]'), {
+  await assertCatalogueCard(legacyCard, {
     name: legacy.body.name, imageUrl: legacy.body.catalog_thumbnail_url,
   });
+  assert.equal(await exportCard.locator('img').evaluate(image => getComputedStyle(image).objectFit), 'contain');
+  await assertCompactCatalogueRows(exportCard, legacyCard);
+  await page.setViewportSize({ width: 430, height: 760 });
+  await assertCompactCatalogueRows(exportCard, legacyCard);
+  await page.setViewportSize({ width: 320, height: 760 });
   await Promise.all([waitForQuery('EX-01'), searchInput.fill('EX-01')]);
   await assertCatalogueCard(exportCard, exportCardCopy);
   assert.equal(await page.locator('.product-card').count(), 1);

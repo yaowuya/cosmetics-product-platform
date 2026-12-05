@@ -51,7 +51,7 @@ const api = {
   '/api/public/catalog': { nodes: [{ id: '1', parent_id: null, level: 'board', name: '护肤' }], counts: { 1: 1 } },
   '/api/public/products': { items: [listing], total: 1, page: 1, page_size: 20 },
   '/api/public/products/1': product,
-  '/api/public/pages/cases': { page: 'cases', body: {} },
+  '/api/public/pages/cases': { page: 'cases', body: { filters: [{ key: 'featured', label: '精选案例' }] } },
   '/api/public/cases': { items: [{ id: '1', body: {
     brand_name: '验证用案例', image_asset_url: caseImage, image_thumbnail_url: caseThumbnail,
   } }], total: 1, page: 1, page_size: 20 },
@@ -231,6 +231,22 @@ try {
   await page.goto(`${site}/cases`, { waitUntil: 'domcontentloaded' });
   await page.locator('.case-featured img').evaluate(node => node.decode());
   assert.deepEqual(imageRequests, [caseThumbnail], '案例列表只请求展示缩略图');
+  const caseTabs = page.getByRole('navigation', { name: '案例分类' });
+  assert.deepEqual(await caseTabs.getByRole('button').allTextContents(), ['全部案例', '精选案例']);
+  const featuredCases = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/public/cases' && url.searchParams.get('tag') === 'featured';
+  });
+  await caseTabs.getByRole('button', { name: '精选案例', exact: true }).click();
+  await featuredCases;
+  await page.locator('.case-featured img').evaluate(node => node.decode());
+  const allCases = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/public/cases' && !url.searchParams.has('tag');
+  });
+  await caseTabs.getByRole('button', { name: '全部案例', exact: true }).click();
+  await allCases;
+  await page.locator('.case-featured img').evaluate(node => node.decode());
   imageRequests.length = 0;
   await page.goto(`${site}/cases/detail?id=1`, { waitUntil: 'domcontentloaded' });
   await page.locator('.detail-photo').evaluate(node => node.decode());
