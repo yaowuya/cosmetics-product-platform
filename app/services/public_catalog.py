@@ -16,8 +16,8 @@ _STANDARD_DETAIL = (*_DETAIL_CORE, "ingredients", "highlights", "formula_no", "f
 _LEGACY_DETAIL = (*_STANDARD_DETAIL, "registration_no", "dosage_form", "structure", "applicable_scope", "description")
 _TEMPLATE_DETAILS = {
     "standard": _STANDARD_DETAIL,
-    "medical": (*_DETAIL_CORE, "registration_no", "dosage_form", "structure", "applicable_scope"),
-    "export": (*_DETAIL_CORE, "ingredients", "formula_no", "description"),
+    "medical": (*_DETAIL_CORE, "registration_no", "dosage_form", "structure", "applicable_scope", "detail_cover_asset_id"),
+    "export": (*_DETAIL_CORE, "ingredients", "formula_no", "description", "detail_cover_asset_id"),
 }
 CASE_FIELDS = ("brand_name", "product_name", "highlight", "series", "description", "case_no",
                "category_key", "image_asset_id")
@@ -180,10 +180,17 @@ def product_detail(db: Session, item_id: int) -> dict:
     if entry is None:
         raise AppError(404, "not_found", "内容不存在")
     body, positions = entry
-    fields = _TEMPLATE_DETAILS.get(body.get("product_template"), _LEGACY_DETAIL)
-    result = _project(present_product(effective_product_body(body), positions, nodes), fields)
-    if result.get("product_template") in GALLERY_BOUNDS:
-        # Apply the existing card fallback to an old wide cover rather than claiming it is square.
+    stored_template = body.get("product_template")
+    displayed = present_product(effective_product_body(body), positions, nodes)
+    specialized = displayed.get("product_template") in GALLERY_BOUNDS
+    fields = _TEMPLATE_DETAILS.get(stored_template, _LEGACY_DETAIL)
+    if specialized and stored_template is None:
+        fields += ("detail_cover_asset_id",)
+    result = _project(displayed, fields)
+    if specialized:
+        if cover := result.get("detail_cover_asset_url"):
+            result["cover_asset_url"] = cover
+        # Older explicit releases can lack a detail cover. Use their visible square as before.
         card = _product_card(body)
         for key in ("catalog_image_url", "catalog_thumbnail_url"):
             if key in card:

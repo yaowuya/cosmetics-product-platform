@@ -340,19 +340,19 @@ onMounted(async()=>{await refresh();await options();});
           </div>
           <h2 v-if="!embedded">图片素材</h2>
           <div v-if="yes" class="product-assets">
-            <div class="product-cover-grid" :class="{'product-packaging-grid':!standardProduct}">
-              <section v-for="{key,label,hint,url} in productImages" :key="key" class="product-asset" :data-editor-field="key" tabindex="-1">
+            <div class="product-cover-grid">
+              <section v-for="{key,label,hint,stageClass,url} in productImages" :key="key" class="product-asset" :data-editor-field="key" tabindex="-1">
                 <div>
                   <h3>{{ label }}</h3>
                   <small :id="`editor-hint-${key}`">{{ hint }}</small>
                 </div>
-                <button v-if="url" type="button" class="photo-stage photo-preview" :class="{'square-stage':!standardProduct}" :aria-label="`预览${label}`" @click="previewImage(url,label)">
+                <button v-if="url" type="button" class="photo-stage photo-preview" :class="stageClass" :aria-label="`预览${label}`" @click="previewImage(url,label)">
                   <img :src="url" :alt="label">
                   <span class="photo-open">查看大图</span>
                 </button>
-                <div v-else-if="readonly" class="photo-stage photo-empty muted" :class="{'square-stage':!standardProduct}">未上传</div>
+                <div v-else-if="readonly" class="photo-stage photo-empty muted" :class="stageClass">未上传</div>
                 <div v-if="!readonly" class="photo-actions">
-                  <label class="photo-file" :class="url?'btn':['photo-stage','photo-empty',{'square-stage':!standardProduct}]">
+                  <label class="photo-file" :class="url?'btn':['photo-stage','photo-empty',stageClass]">
                     <span v-if="!url" class="photo-plus" aria-hidden="true">+</span>
                     <span>{{ url?'更换图片':'上传图片' }}</span>
                     <input type="file" :aria-label="label" accept="image/png,image/jpeg,image/webp" :disabled="locked"
@@ -502,7 +502,6 @@ input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true]{b
 .product-assets{display:grid;gap:20px;min-width:0}
 .product-cover-grid,.product-gallery-grid{display:grid;align-items:start;gap:12px;min-width:0}
 .product-cover-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.product-packaging-grid{grid-template-columns:minmax(0,250px)}
 .product-gallery-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr))}
 .product-asset{display:grid;align-content:start;gap:8px;min-width:0}
 .product-cover-grid .product-asset > :first-child{min-height:56px}
@@ -512,6 +511,7 @@ input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true]{b
 .photo-preview:hover,.photo-file:hover{border-color:var(--blue)}
 .photo-preview img{width:100%;height:100%;object-fit:contain}
 .square-stage{height:auto;aspect-ratio:1}
+.wide-stage{height:auto;aspect-ratio:16/9}
 .portrait-stage{height:220px}
 .portrait-stage img{object-fit:cover;object-position:center top}
 .photo-open{position:absolute;right:8px;bottom:8px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;

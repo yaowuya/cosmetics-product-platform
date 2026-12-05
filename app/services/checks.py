@@ -122,17 +122,17 @@ def _square(asset: Asset) -> bool:
         return False
 
 
-def _asset_issues(db: Session, draft: dict | None) -> list[dict]:
-    dedicated = draft is not None and draft.get("product_template") in GALLERY_BOUNDS
-    references = list(_image_fields(visible_product_images(draft) if dedicated else draft))
+def _asset_issues(db: Session, draft: dict | None, *, product: bool) -> list[dict]:
+    image_body = visible_product_images(draft) if product and draft is not None else draft
+    references = list(_image_fields(image_body))
     assets = releases.check_assets(db, {int(ident) for _, ident in references})
     # Keep every offending field, including repeated references to the same missing image.
     issues = [{"field": field, "reason": "引用的图片不可用"}
               for field, ident in references if not _available(assets.get(ident))]
-    if dedicated:
+    if product and draft is not None and draft.get("product_template") in GALLERY_BOUNDS:
         square = assets.get(draft.get("thumbnail_asset_id"))
         if square is not None and not any(issue["field"] == "thumbnail_asset_id" for issue in issues) and not _square(square):
-            issues.append({"field": "thumbnail_asset_id", "reason": "产品包装图须为宽高一致的 1∶1 图片"})
+            issues.append({"field": "thumbnail_asset_id", "reason": "目录方图须为宽高一致的 1∶1 图片"})
     return issues
 
 
@@ -144,7 +144,7 @@ def review_snapshot(db: Session, item: ContentItem) -> tuple[dict | None, dict]:
         snapshot = effective_product_body(snapshot)
     issues = [{"field": "id", "reason": "条目已归档"}] if item.archived_at is not None else []
     issues.extend(_body_issues(db, item, snapshot, view["place_ids"]))
-    issues.extend(_asset_issues(db, snapshot))
+    issues.extend(_asset_issues(db, snapshot, product=item.kind == "product"))
     return snapshot, {"id": str(item.id), "revision": view["revision"], "eligible": not issues,
                       "issues": issues, "place_ids": view["place_ids"]}
 

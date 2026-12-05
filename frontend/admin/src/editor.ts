@@ -68,14 +68,14 @@ export async function upload(file:File):Promise<{id:string;url:string}> {
   return request('/api/admin/media','POST',data);
 }
 
-/** Reject a rectangular packaging upload before saving bytes to the media library. */
+/** Reject a rectangular catalog image before saving bytes to the media library. */
 export async function requireSquareImage(file:File):Promise<void> {
   const url=URL.createObjectURL(file), image=new Image();
   try {
     image.src=url;
     await image.decode().catch(()=>{throw new ApiError(422,'invalid_image','无法读取这张图片，请重新选择。');});
     if(image.naturalWidth!==image.naturalHeight)throw new ApiError(422,'invalid_image_dimensions',
-      `请上传 1:1 产品包装图。所选图片为 ${image.naturalWidth} × ${image.naturalHeight} 像素。`);
+      `请上传 1:1 目录方图。所选图片为 ${image.naturalWidth} × ${image.naturalHeight} 像素。`);
   } finally {URL.revokeObjectURL(url);}
 }
 

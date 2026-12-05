@@ -44,13 +44,21 @@ export const productDetailFieldsFor = (template:ProductTemplate) => productDetai
 export const caseBasicFields=[{key:'brand_name',label:'品牌名称'},{key:'product_name',label:'案例产品名称'}];
 export const caseExtraFields=[{key:'case_no',label:'案例编号（选填）'},{key:'series',label:'系列（选填）'}];
 export const caseDetails=[{key:'highlight',label:'案例亮点'},{key:'description',label:'案例说明（选填）'}];
+
+/** 专用模板的封面只读独立栏位，避免把保留的通用封面作为当前封面。 */
+export const productCoverField = (template:ProductTemplate) => template==='standard'?'cover_asset_id':'detail_cover_asset_id';
+const catalogPhoto={key:'thumbnail_asset_id',label:'目录方图',hint:'用于产品目录卡片，建议上传 1:1 白底产品图。'};
+const detailCover={label:'产品封面图',hint:'用于产品详情页顶部，建议使用 16:9 横图。'};
 export const productMedia=[
-  {key:'thumbnail_asset_id',label:'目录方图',hint:'用于产品目录卡片，建议上传 1:1 白底产品图。'},
-  {key:'cover_asset_id',label:'产品封面图',hint:'用于产品详情页顶部，建议使用 16:9 横图。'},
+  {...catalogPhoto,stageClass:''},
+  {key:productCoverField('standard'),...detailCover,stageClass:''},
 ];
-const packagingMedia=[{key:'thumbnail_asset_id',label:'产品包装图',hint:'请上传 1:1 方图。产品目录与详情共用这一张图片。'}];
-/** Two specialized templates reuse one authored square rather than a separate wide cover. */
-export const productMediaFor = (template:ProductTemplate) => template==='standard' ? productMedia : packagingMedia;
+const specializedProductMedia=[
+  {...catalogPhoto,hint:'用于产品目录卡片，请上传 1:1 方图。',stageClass:'square-stage'},
+  {key:productCoverField('medical'),...detailCover,stageClass:'wide-stage'},
+];
+/** 三个模板均分别编辑目录方图和详情封面，专用模板的目录图要求宽高相同。 */
+export const productMediaFor = (template:ProductTemplate) => template==='standard' ? productMedia : specializedProductMedia;
 export const caseMedia=[{key:'image_asset_id',label:'案例图片'}];
 
 /** All products share one gallery capacity. Export keeps its three-image publication minimum. */

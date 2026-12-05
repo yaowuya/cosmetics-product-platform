@@ -74,10 +74,11 @@ def test_publish_receipt(mysql_engine, monkeypatch):
             db.execute(text("DELETE FROM account WHERE id=:a"), {"a": actor})
 
 
-def test_specialized_publish_ignores_dangling_private_cover_but_retains_registered_cover(mysql_engine, monkeypatch, tmp_path):
-    """A template change must not fail at the release FK or erase a registered private image."""
+def test_product_publish_prunes_unregistered_inactive_cover_in_either_template(mysql_engine, monkeypatch, tmp_path):
+    """Both template switches must respect the release FK and retain registered inactive covers."""
     monkeypatch.setenv("ASSET_ROOT", str(tmp_path))
     Image.new("RGB", (16, 16)).save(tmp_path / "square.png")
+    Image.new("RGB", (24, 16)).save(tmp_path / "active-cover.png")
     with Session(mysql_engine, expire_on_commit=False) as db, db.begin():
         actor = Account(login="specialized-publisher", password_hash="fixture", can_edit=True,
                         can_publish=True, must_change_password=False)
@@ -85,35 +86,40 @@ def test_specialized_publish_ignores_dangling_private_cover_but_retains_register
         db.add_all((actor, place))
         db.flush()
         square = Asset(storage_key="square.png", bytes=1, mime="image/png", created_by=actor.id)
+        wide = Asset(storage_key="active-cover.png", bytes=1, mime="image/png", created_by=actor.id)
         retained = Asset(storage_key="old-cover.png", bytes=1, mime="image/png", created_by=actor.id)
-        db.add_all((square, retained))
+        db.add_all((square, wide, retained))
         db.flush()
-        product_ids = []
-        for cover in ("9223372036854775807", str(retained.id)):
-            item = ContentItem(kind="product", revision=1)
-            db.add(item)
-            db.flush()
-            body = {"product_template": "medical", "name": "示例", "benefit": "功效", "structure": "结构",
-                    "applicable_scope": "范围", "registration_no": "MED-1", "dosage_form": "敷料",
-                    "thumbnail_asset_id": str(square.id), "detail_asset_ids": [str(square.id)], "cover_asset_id": cover}
-            db.add(Draft(item_id=item.id, body=body, edited_by=actor.id))
-            db.flush()
-            db.add(DraftPlace(item_id=item.id, node_id=place.id))
-            product_ids.append(item.id)
+        products = []
+        for template, active, inactive in (("medical", "detail_cover_asset_id", "cover_asset_id"),
+                                           ("standard", "cover_asset_id", "detail_cover_asset_id")):
+            for cover in ("9223372036854775807", str(retained.id)):
+                item = ContentItem(kind="product", revision=1)
+                db.add(item)
+                db.flush()
+                body = {"product_template": template, "name": "示例", "benefit": "功效", "structure": "结构",
+                        "applicable_scope": "范围", "registration_no": "MED-1", "dosage_form": "敷料",
+                        "short_benefit": "功效", "ingredients": "成分", "highlights": "亮点", "formula_no": "F-1",
+                        "production_status": "待确认", "thumbnail_asset_id": str(square.id),
+                        "detail_asset_ids": [str(square.id)], active: str(wide.id), inactive: cover}
+                db.add(Draft(item_id=item.id, body=body, edited_by=actor.id))
+                db.flush()
+                db.add(DraftPlace(item_id=item.id, node_id=place.id))
+                products.append((item.id, active, inactive, str(retained.id) if cover == str(retained.id) else None))
 
     monkeypatch.setattr(checks, "active_directory", lambda _db: {str(place.id): {}})
     try:
-        for index, (item_id, cover) in enumerate(zip(product_ids, (None, str(retained.id)))):
+        for index, (item_id, active, inactive, cover) in enumerate(products):
             with Session(mysql_engine) as db:
                 receipt = publish_one(db, actor.id, item_id,
                                       PublishDraft(expected_revision="1", request_key=f"specialized-private-cover-{index}"))
                 release = db.get(Release, int(receipt["release_id"]))
-                assert release.body.get("cover_asset_id") == cover
+                assert release.body[active] == str(wide.id) and release.body.get(inactive) == cover
                 ids = set(db.scalars(text("SELECT asset_id FROM release_asset WHERE release_id=:id"), {"id": release.id}))
-                assert ids == ({square.id, retained.id} if cover else {square.id})
+                assert ids == ({square.id, wide.id, retained.id} if cover else {square.id, wide.id})
     finally:
         with mysql_engine.begin() as db:
-            for item_id in product_ids:
+            for item_id, *_ in products:
                 db.execute(text("UPDATE content_item SET live_id=NULL WHERE id=:id"), {"id": item_id})
                 for table in ("release_place", "release_asset"):
                     db.execute(text(f"DELETE FROM {table} WHERE release_id IN (SELECT id FROM `release` WHERE item_id=:id)"),

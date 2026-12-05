@@ -1,6 +1,7 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
 import {editableBody,draftImage} from '../admin/src/editor.ts';
+import {releaseFieldLabel} from '../admin/src/batch.ts';
 import * as itemFields from '../admin/src/pages/item-fields.ts';
 
 test('首次草稿、线上版与编辑缓存不共享对象',()=>{
@@ -19,15 +20,26 @@ test('产品图片配置独立维护目录方图和有序详情图，兼容旧�
  assert.deepEqual(itemFields.productDetailAssets({detail_asset_ids:[],detail_asset_id:'17'}), []);
 });
 
-test('二类表单使用自己的详情字段和目录详情共用的包装方图',()=>{
+test('二类表单使用自己的详情字段和两处独立图片栏位',()=>{
  const template='medical';
  assert.deepEqual(itemFields.productDetailFieldsFor(template).map(field=>field.key),[
   'benefit','structure','applicable_scope','registration_no','dosage_form',
  ]);
- assert.deepEqual(itemFields.productMediaFor(template).map(field=>field.key),['thumbnail_asset_id']);
+ assert.deepEqual(itemFields.productMediaFor(template).map(field=>field.key),['thumbnail_asset_id','detail_cover_asset_id']);
  const draft={product_template:template,name:'测试敷料',benefit:'示例',structure:'结构',applicable_scope:'适用',registration_no:'DEMO-01',dosage_form:'贴片型',thumbnail_asset_id:'1',detail_asset_ids:['2','3','4','5','6','7']};
  assert.deepEqual(itemFields.requiredDraftIssues('product',draft,['8']),[]);
  assert.deepEqual(itemFields.draftIssueLocations('product',[{field:'body.registration_no',reason:'必填'}],template).first,{field:'registration_no',step:1});
+});
+
+test('二类和外贸的目录方图与封面使用独立栏位，封面错误定位到图片步骤',()=>{
+ for (const template of ['medical','export']) {
+  assert.deepEqual(itemFields.productMediaFor(template).map(({key,label})=>[key,label]),[
+   ['thumbnail_asset_id','目录方图'],['detail_cover_asset_id','产品封面图'],
+  ]);
+  assert.deepEqual(itemFields.draftIssueLocations('product',[{field:'body.detail_cover_asset_id',reason:'素材无效'}],template).first,
+   {field:'detail_cover_asset_id',step:2});
+ }
+ assert.equal(releaseFieldLabel('body.detail_cover_asset_id'),'产品封面图');
 });
 
 test('外贸草稿允许先于发布材料保存，通用可继续使用旧单编号或数组中的多条编号',()=>{

@@ -12,8 +12,7 @@ from app.core.ids import parse_id
 from app.models import Asset, Draft
 from app.repositories import releases
 from app.repositories.items import get_draft
-from app.schemas.content import catalog_thumbnail_source
-from app.schemas.products import GALLERY_BOUNDS
+from app.schemas.content import catalog_thumbnail_source, product_cover_field
 from app.schemas.releases import PublishDraft
 from app.services.auth import publisher_now
 from app.services.checks import review_snapshot
@@ -38,11 +37,11 @@ def _read_receipt(db: Session, actor_id: int, item_id: int, data: PublishDraft) 
 
 def _without_unregistered_cover(db: Session, body: dict) -> dict:
     """Retain a registered private cover without creating an invalid release-asset reference."""
-    if body.get("product_template") in GALLERY_BOUNDS:
-        cover = body.get("cover_asset_id")
-        if cover and db.get(Asset, int(cover)) is None:
-            # The cover is irrelevant to this template, so only its registration matters to history.
-            return {key: value for key, value in body.items() if key != "cover_asset_id"}
+    inactive = "detail_cover_asset_id" if product_cover_field(body) == "cover_asset_id" else "cover_asset_id"
+    cover = body.get(inactive)
+    if cover and db.get(Asset, int(cover)) is None:
+        # Only the registration matters for an inactive cover carried into history.
+        return {key: value for key, value in body.items() if key != inactive}
     return body
 
 

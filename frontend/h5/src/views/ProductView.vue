@@ -9,10 +9,12 @@ const props = defineProps<{ item: PublicItem; mode: 'card' | 'detail'; preview?:
 const body = computed(() => props.item.body);
 const display = computed(() => text(body.value.name, '未命名产品'));
 const template = computed(() => getProductTemplate(body.value));
-const squareDetail = computed(() => template.value !== 'standard');
+const specialTemplate = computed(() => template.value !== 'standard');
 // Preview uses the saved draft fields before the public API projects the active card caption.
-const cardBenefit = computed(() => text(props.preview && squareDetail.value ? body.value.benefit : body.value.short_benefit).trim());
+const cardBenefit = computed(() => text(props.preview && specialTemplate.value ? body.value.benefit : body.value.short_benefit).trim());
 const cover = computed(() => text(body.value.cover_asset_url));
+const dedicatedCover = computed(() => text(body.value.detail_cover_asset_url));
+const squareDetailPhoto = computed(() => specialTemplate.value && !dedicatedCover.value);
 const longImages = computed(() => {
   const urls = body.value.detail_asset_urls;
   const originals = Array.isArray(urls) ? urls : [body.value.detail_asset_url];
@@ -23,7 +25,7 @@ const square = computed(() => {
   if (published) return published;
   const legacy = text(body.value.thumbnail_asset_url);
   // Older API responses can alias the detail cover under the thumbnail field.
-  return legacy === cover.value && !(props.preview && squareDetail.value) ? '' : legacy;
+  return legacy === cover.value && !(props.preview && specialTemplate.value) ? '' : legacy;
 });
 const generatedSquare = computed(() => {
   const generated = body.value.catalog_thumbnail_url;
@@ -42,8 +44,9 @@ const thumbnail = computed(() => {
   return square.value === body.value.catalog_image_url && src === `${square.value}/thumbnail` ? src : '';
 });
 const detailPhoto = computed(() => {
-  if (!squareDetail.value) return cover.value;
-  // Private previews receive the saved square directly. Historical published covers can provide a square derivative.
+  if (!specialTemplate.value) return cover.value;
+  if (dedicatedCover.value) return dedicatedCover.value;
+  // A typed draft can retain an inactive standard cover. Reuse only its catalog square when the active cover is absent.
   return props.preview ? text(body.value.thumbnail_asset_url) : text(body.value.catalog_image_url) || generatedSquare.value;
 });
 
@@ -106,8 +109,8 @@ function onCardImageError(event: Event) {
       <component :is="'button'" v-if="!preview" class="mobile-icon" type="button" aria-label="返回产品目录" @click="goBack('/catalog')">‹</component>
       <span v-else class="detail-spacer"></span><span>产品详情</span><span class="detail-spacer"></span>
     </header>
-    <img v-if="detailPhoto" :src="detailPhoto" :alt="display" class="detail-photo" :class="{ 'packaging-photo': squareDetail }">
-    <div v-else-if="squareDetail" class="detail-photo packaging-photo no-image" aria-hidden="true"></div>
+    <img v-if="detailPhoto" :src="detailPhoto" :alt="display" class="detail-photo" :class="{ 'packaging-photo': squareDetailPhoto }">
+    <div v-else-if="squareDetailPhoto" class="detail-photo packaging-photo no-image" aria-hidden="true"></div>
     <section class="detail-info">
       <span class="detail-label">产品名称</span><h1>{{ display }}</h1>
       <dl class="detail-fields" :class="{ 'medical-fields': template === 'medical' }">
@@ -127,10 +130,10 @@ function onCardImageError(event: Event) {
       </dl>
       <p v-if="notice" class="copy-notice" role="status">{{ notice }}</p>
     </section>
-    <div v-if="longImages.length" :class="{ 'product-posters': squareDetail }">
-      <h2 v-if="squareDetail">产品海报</h2>
+    <div v-if="longImages.length" :class="{ 'product-posters': specialTemplate }">
+      <h2 v-if="specialTemplate">产品海报</h2>
       <ProductDetailImage v-for="(src, index) in longImages" :key="`${index}:${src}`" :src="src" :preview="preview"
-        :alt="`${display} · ${squareDetail ? '产品海报' : '产品详情长图'}${longImages.length > 1 ? ` ${index + 1}` : ''}`"/>
+        :alt="`${display} · ${specialTemplate ? '产品海报' : '产品详情长图'}${longImages.length > 1 ? ` ${index + 1}` : ''}`"/>
     </div>
     <div v-if="copyFallback" class="h5-overlay" role="dialog" aria-modal="true" :aria-label="`复制${copyFallback.label}`"
       @click.self="closeCopyFallback" @keydown.esc="closeCopyFallback">

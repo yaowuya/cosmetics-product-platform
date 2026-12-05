@@ -8,7 +8,7 @@ const fieldLabels: Record<string, string> = {
   product_template: '展示模板', formula_codes: '配方编号', registration_no: '医疗器械注册证编号',
   structure: '结构组成', applicable_scope: '适用范围', dosage_form: '剂型',
   highlight: '案例亮点', description: '说明', intro: '介绍', detail_asset_id: '详情竖图', detail_asset_ids: '详情竖图',
-  thumbnail_asset_id: '目录方图', cover_asset_id: '产品封面图', short_benefit: '简短功效', place_ids: '展示位置',
+  thumbnail_asset_id: '目录方图', cover_asset_id: '产品封面图', detail_cover_asset_id: '产品封面图', short_benefit: '简短功效', place_ids: '展示位置',
   nodes: '板块与分类', poster_asset_ids: '首页海报', qr_asset_id: '商务二维码', image_asset_id: '案例图片',
   cards: '服务卡片', filters: '案例分类', draft: '草稿', revision: '修订号', id: '条目编号',
 };

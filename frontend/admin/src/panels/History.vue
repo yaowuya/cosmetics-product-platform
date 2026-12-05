@@ -4,6 +4,7 @@ import { message, text, withQuery, type Item, type Page, type Version } from '..
 import { getProductTemplate } from '../../../shared/product-presentation.ts';
 import { account, request } from '../session.ts';
 import { restoreConfirmation } from '../editor.ts';
+import { productCoverField } from '../pages/item-fields.ts';
 
 const props=defineProps<{item:Item}>();
 const emit=defineEmits<{restored:[item:Item]}>();
@@ -12,8 +13,8 @@ const page=ref(1),total=ref(0);
 const selectedImage=computed(()=>{
   const body=selected.value?.body;
   if(!body)return '';
-  const special=props.item.kind==='product'&&getProductTemplate(body)!=='standard';
-  const id=text(special?body.thumbnail_asset_id:body.cover_asset_id??body.thumbnail_asset_id??body.image_asset_id??body.qr_asset_id);
+  const coverField=props.item.kind==='product'?productCoverField(getProductTemplate(body)):'cover_asset_id';
+  const id=text(body[coverField]??body.thumbnail_asset_id??body.image_asset_id??body.qr_asset_id);
   return id?withQuery(`/api/admin/media/${id}`,{item_id:props.item.id,seq:selected.value?.seq}):'';
 });
 async function load(){busy.value=true;error.value='';try{const data=await request<Page<Version>>(withQuery(`/api/admin/items/${props.item.id}/versions`,{page:page.value,page_size:10}));versions.value=data.items;total.value=data.total;}catch(cause){error.value=message(cause);}finally{busy.value=false;}}

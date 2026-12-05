@@ -5,7 +5,7 @@ from PIL import Image
 from app.core.errors import AppError
 from app.models import Asset, ContentItem, Release
 from app.schemas.content import missing_item_fields
-from app.services import checks, items, public_catalog, public_media
+from app.services import checks, items, preview, public_catalog, public_media
 from app.services.items import normalize_body
 
 
@@ -98,7 +98,8 @@ def test_product_galleries_accept_twenty_ordered_images_and_reject_twenty_one(te
     gallery = [str(ident) for ident in range(25, 5, -1)]
     body = {field: "文本" for field in ("name", "short_benefit", "benefit", "ingredients", "highlights", "formula_no",
                                        "structure", "applicable_scope", "registration_no", "dosage_form", "description")}
-    body.update(cover_asset_id="1", thumbnail_asset_id="2", production_status="待确认", detail_asset_ids=gallery)
+    body.update(cover_asset_id="1", thumbnail_asset_id="2", detail_cover_asset_id="3", production_status="待确认",
+                detail_asset_ids=gallery)
     if template:
         body["product_template"] = template
     normalized = normalize_body("product", None, body)
@@ -117,22 +118,23 @@ def test_product_templates_keep_their_minimum_gallery_counts():
     gallery = ["6", "5", "4", "3", "2", "1"]
     medical = {"product_template": "medical", "name": "示例", "benefit": "功效", "structure": "结构",
                "applicable_scope": "范围", "registration_no": "MED-1", "dosage_form": "敷料",
-               "thumbnail_asset_id": "7", "detail_asset_ids": gallery[:1]}
+               "thumbnail_asset_id": "7", "detail_cover_asset_id": "8", "detail_asset_ids": gallery[:1]}
     assert missing_item_fields("product", medical, has_placement=True) == []
     assert missing_item_fields("product", {**medical, "detail_asset_ids": []}, has_placement=True) == ["detail_asset_ids"]
 
     export = {"product_template": "export", "name": "示例", "benefit": "功效", "ingredients": "成分",
-              "formula_no": "EXP-1", "description": "描述", "thumbnail_asset_id": "7", "detail_asset_ids": gallery[:3]}
+              "formula_no": "EXP-1", "description": "描述", "thumbnail_asset_id": "7",
+              "detail_cover_asset_id": "8", "detail_asset_ids": gallery[:3]}
     assert missing_item_fields("product", normalize_body("product", None, export), has_placement=True) == []
     assert missing_item_fields("product", {**export, "detail_asset_ids": gallery[:2]}, has_placement=True) == ["detail_asset_ids"]
 
 
-def test_publish_check_requires_square_packaging_for_an_explicit_template(monkeypatch, tmp_path):
-    """The real image size controls whether a dedicated product passes publication review."""
+def test_publish_check_requires_square_packaging_and_a_separate_detail_cover(monkeypatch, tmp_path):
+    """A prior private cover cannot qualify, and the 1:1 check applies only to the packaging."""
     monkeypatch.setenv("ASSET_ROOT", str(tmp_path))
     body = {"product_template": "medical", "name": "示例", "benefit": "功效", "structure": "结构",
             "applicable_scope": "范围", "registration_no": "MED-1", "dosage_form": "敷料",
-            "thumbnail_asset_id": "1", "detail_asset_ids": ["2"], "cover_asset_id": "9"}
+            "thumbnail_asset_id": "1", "detail_cover_asset_id": "1", "detail_asset_ids": ["2"], "cover_asset_id": "9"}
     monkeypatch.setattr(checks, "item_view", lambda *_: {"draft": body, "revision": "1", "place_ids": ["1"]})
     monkeypatch.setattr(checks, "active_directory", lambda _db: {"1": {}})
     assets = {}
@@ -145,8 +147,18 @@ def test_publish_check_requires_square_packaging_for_an_explicit_template(monkey
     _, report = checks.review_snapshot(None, item)
     assert [issue["field"] for issue in report["issues"]] == ["thumbnail_asset_id"]
     body["thumbnail_asset_id"] = "3"
+    del body["detail_cover_asset_id"]
+    _, report = checks.review_snapshot(None, item)
+    assert [issue["field"] for issue in report["issues"]] == ["detail_cover_asset_id"]
+    body["detail_cover_asset_id"] = "8"
+    _, report = checks.review_snapshot(None, item)
+    assert report["issues"] == [{"field": "detail_cover_asset_id", "reason": "引用的图片不可用"}]
+    body["detail_cover_asset_id"] = "1"
     _, report = checks.review_snapshot(None, item)
     assert report["eligible"]
+    del body["thumbnail_asset_id"]
+    _, report = checks.review_snapshot(None, item)
+    assert [issue["field"] for issue in report["issues"]] == ["thumbnail_asset_id"]
 
 
 def test_formula_rows_normalize_search_and_leave_a_legacy_single_code_readable(monkeypatch):
@@ -182,8 +194,14 @@ def test_legacy_public_templates_are_inferred_only_from_consistent_placements(mo
     assert result["structure"] == "原结构组成" and result["applicable_scope"] == "原适用范围"
     assert result["registration_no"] == "历史注册号" and "dosage_form" not in result
     assert result["catalog_thumbnail_url"] == "/api/public/media/7/catalog-thumbnail"
+    assert result["cover_asset_url"] == result["detail_cover_asset_url"] == "/api/public/media/7"
     assert result["detail_asset_urls"] == ["/api/public/media/8"]
-    assert "product_template" not in body
+    assert "product_template" not in body and "detail_cover_asset_id" not in body
+
+    body["thumbnail_asset_id"] = "7"
+    shared_cover = public_catalog.product_detail(None, 1)["body"]
+    assert "detail_cover_asset_url" not in shared_cover
+    assert shared_cover["cover_asset_url"] == "/api/public/media/7"
 
     positions.add("3")
     result = public_catalog.product_detail(None, 1)["body"]
@@ -210,7 +228,8 @@ def test_legacy_formula_projection_only_splits_repeated_labels_or_lines(monkeypa
 
 def test_editor_legacy_view_uses_each_snapshots_own_placements(monkeypatch):
     """Moving a draft into 二类 must not reinterpret its existing skincare release in the editor."""
-    body = {"formula_no": "MED-OLD", "ingredients": "结构", "highlights": "范围"}
+    body = {"formula_no": "MED-OLD", "ingredients": "结构", "highlights": "范围",
+            "cover_asset_id": "7", "thumbnail_asset_id": "8"}
     raw = {"kind": "product", "draft": body, "live": body, "live_id": "9", "place_ids": ["1"]}
     nodes = {"1": {"level": "board", "name": "二类"}, "2": {"level": "board", "name": "护肤"}}
     monkeypatch.setattr(items.items, "get_item", lambda *_: ContentItem(id=1, kind="product"))
@@ -220,7 +239,16 @@ def test_editor_legacy_view_uses_each_snapshots_own_placements(monkeypatch):
 
     view = items.read_item(None, 1)
     assert view["draft"]["product_template"] == "medical" and view["draft"]["registration_no"] == "MED-OLD"
-    assert "product_template" not in view["live"] and "registration_no" not in body
+    assert view["draft"]["detail_cover_asset_id"] == "7"
+    assert "product_template" not in view["live"] and "registration_no" not in body and "detail_cover_asset_id" not in body
+
+    monkeypatch.setattr(preview, "get_item", lambda *_: ContentItem(id=1, kind="product", revision=5))
+    monkeypatch.setattr(preview, "item_view", lambda *_: raw)
+    monkeypatch.setattr(preview, "active_directory", lambda *_: nodes)
+    monkeypatch.setattr(preview, "registered_ids", lambda _db, ids: ids)
+    result = preview.saved_preview(None, 1, "5")
+    assert result["body"]["detail_cover_asset_id"] == "7"
+    assert result["media_urls"]["7"] == "/api/admin/media/7?item_id=1&revision=5"
 
 
 @pytest.mark.parametrize("template", ["medical", "export"])
@@ -261,4 +289,23 @@ def test_explicit_template_keeps_other_templates_text_and_cover_private(monkeypa
     assert public_media.public_asset(None, 6).id == 6
     with pytest.raises(AppError) as error:
         public_media.public_asset(None, 5)
+    assert error.value.status_code == 404
+
+    body.update(normalize_body("product", None, {**stored, "detail_cover_asset_id": "9"}))
+    detail = public_catalog.product_detail(None, 1)["body"]
+    assert detail["detail_cover_asset_url"] == detail["cover_asset_url"] == "/api/public/media/9"
+    assert detail["catalog_image_url"] == "/api/public/media/4"
+    card = public_catalog.list_products(None, None, None, None, 1, 20)["items"][0]["body"]
+    assert card["cover_asset_url"] == "/api/public/media/4" and "detail_cover_asset_url" not in card
+    assert public_media.public_asset(None, 9).id == 9
+    with pytest.raises(AppError) as error:
+        public_media.public_asset(None, 5)
+    assert error.value.status_code == 404
+
+    body["product_template"] = "standard"
+    detail = public_catalog.product_detail(None, 1)["body"]
+    assert detail["cover_asset_url"] == "/api/public/media/5" and "detail_cover_asset_url" not in detail
+    assert public_media.public_asset(None, 5).id == 5
+    with pytest.raises(AppError) as error:
+        public_media.public_asset(None, 9)
     assert error.value.status_code == 404

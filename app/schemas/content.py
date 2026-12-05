@@ -54,7 +54,7 @@ _ITEM_FIELDS = {
         "formula_no": str, "formula_codes": [{"label": str, "code": str}],
         "product_template": PRODUCT_TEMPLATES, "registration_no": str, "dosage_form": str,
         "structure": str, "applicable_scope": str, "description": str,
-        "english_name": str, "thumbnail_asset_id": "id", "cover_asset_id": "id",
+        "english_name": str, "thumbnail_asset_id": "id", "cover_asset_id": "id", "detail_cover_asset_id": "id",
         "detail_asset_id": "id", "detail_asset_ids": "gallery_ids",
         "production_status": frozenset({"已生产", "未生产", "待确认"}),
     },
@@ -71,8 +71,8 @@ _REQUIRED_ITEM_FIELDS = {
 }
 _REQUIRED_TEMPLATE_FIELDS = {
     "medical": ("name", "benefit", "structure", "applicable_scope", "registration_no", "dosage_form",
-                "thumbnail_asset_id"),
-    "export": ("name", "benefit", "formula_no", "ingredients", "description", "thumbnail_asset_id"),
+                "thumbnail_asset_id", "detail_cover_asset_id"),
+    "export": ("name", "benefit", "formula_no", "ingredients", "description", "thumbnail_asset_id", "detail_cover_asset_id"),
 }
 
 
@@ -156,12 +156,15 @@ def catalog_thumbnail_source(body: dict) -> str | None:
     return square if square or body.get("product_template") in GALLERY_BOUNDS else body.get("cover_asset_id")
 
 
+def product_cover_field(body: dict) -> str:
+    """Select the active cover role from the persisted template, independent of legacy presentation."""
+    return "detail_cover_asset_id" if body.get("product_template") in GALLERY_BOUNDS else "cover_asset_id"
+
+
 def visible_product_images(body: dict) -> dict:
     """Select references used by the current product template, leaving inactive roles in storage."""
     active = effective_product_body(body)
-    fields = ("thumbnail_asset_id", "detail_asset_id", "detail_asset_ids")
-    if active.get("product_template") not in GALLERY_BOUNDS:
-        fields += ("cover_asset_id",)
+    fields = ("thumbnail_asset_id", "detail_asset_id", "detail_asset_ids", product_cover_field(active))
     return {field: active[field] for field in fields if field in active}
 
 

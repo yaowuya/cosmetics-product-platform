@@ -74,6 +74,12 @@ def present_product(body: dict, positions: Iterable[str], nodes: dict[str, dict]
         for current, old in _LEGACY_FIELDS[template].items():
             if old in body:
                 result.setdefault(current, body[old])
+        # This snapshot's old cover was public. Expose it in the new role only if it is independent.
+        cover = body.get("cover_asset_id")
+        if cover and cover != body.get("thumbnail_asset_id"):
+            result["detail_cover_asset_id"] = cover
+        else:
+            result.pop("detail_cover_asset_id", None)
     if (body.get("product_template") not in GALLERY_BOUNDS and result.get("product_template") != "medical"
             and "formula_codes" not in body):
         rows = formula_rows(body)

@@ -19,7 +19,7 @@ def test_private_upload_preview(mysql_engine, monkeypatch, tmp_path, product_dra
                              {"name": name, "hash": password_hash, "edit": edit, "manage": not edit}).lastrowid
                   for name, edit in (("image-uploader", True), ("image-editor", True), ("image-manager", False))]
         node = db.execute(text("INSERT INTO directory_node () VALUES ()")).lastrowid
-    asset = second_asset = item = None
+    asset = second_asset = detail_cover = item = None
     image = BytesIO()
     Image.new("RGB", (4, 4), "white").save(image, format="PNG")
     png = image.getvalue()
@@ -99,13 +99,28 @@ def test_private_upload_preview(mysql_engine, monkeypatch, tmp_path, product_dra
                 db.execute(text("INSERT INTO release_asset(release_id,asset_id) VALUES (:r,:a)"), {"r": historic, "a": asset})
             assert two.get(location, params={"item_id": item, "seq": 1}).content == png
             assert two.get(location, params={"item_id": item, "seq": 2}).status_code == 404
+
+            cover = one.post(endpoint, headers=upload, files={"file": ("detail-cover.png", png, "image/png")})
+            assert cover.status_code == 201
+            detail_cover = cover.json()["id"]
+            cover_url = cover.json()["url"]
+            assert one.get(cover_url).status_code == 200
+            specialized = one.put(f"/api/admin/items/{item}/draft", headers=upload,
+                                  json={"expected_revision": removed.json()["revision"], "place_ids": positions,
+                                        "body": {"product_template": "medical", "name": "二类草稿",
+                                                 "thumbnail_asset_id": second_asset, "detail_cover_asset_id": detail_cover}})
+            assert specialized.status_code == 200
+            assert one.get(cover_url).status_code == 404  # The draft-only asset now needs a matching revision.
+            saved = two.get(route, params={"revision": specialized.json()["revision"]}).json()
+            assert saved["body"]["detail_cover_asset_id"] == detail_cover
+            assert two.get(saved["media_urls"][detail_cover]).content == png
     finally:
         with mysql_engine.begin() as db:
             if item is not None:
                 db.execute(text("DELETE FROM release_asset WHERE release_id IN (SELECT id FROM `release` WHERE item_id=:id)"), {"id": item})
                 db.execute(text("DELETE FROM `release` WHERE item_id=:id"), {"id": item})
                 db.execute(text("DELETE FROM content_item WHERE id=:id"), {"id": item})
-            for ident in (asset, second_asset):
+            for ident in (asset, second_asset, detail_cover):
                 if ident is not None:
                     db.execute(text("DELETE FROM asset WHERE id=:id"), {"id": ident})
             for actor in actors:
