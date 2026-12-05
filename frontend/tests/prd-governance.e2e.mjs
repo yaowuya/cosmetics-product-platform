@@ -218,13 +218,7 @@ export async function runGovernance(h) {
       await card.waitFor(); await card.evaluate(img => img.decode());
       assert.equal(new URL(await card.getAttribute('src'), h.base).href, u.href);
       assert.equal(await V.locator('.contact-service').count(), 3);
-      await button(V, '预约配方师沟通').click();
-      const modal = V.getByRole('dialog', { name: '联系商务合作' });
-      const qr = modal.getByAltText('长按保存商务二维码');
-      await qr.waitFor(); await qr.evaluate(img => img.decode());
-      assert.equal(new URL(await qr.getAttribute('src'), h.base).href, u.href);
-      assert.equal(new URL(await link(modal, '保存二维码').getAttribute('href'), h.base).href, u.href);
-      await button(modal, '关闭弹层').click();
+      assert.equal(await button(V, '预约配方师沟通').count(), 0, '公开联系页不再显示预约按钮');
       // Follow exactly the displayed image link in the other anonymous browser; compare immutable bytes.
       const image = await V2.goto(u.href);
       assert.ok(image?.ok() && (await image.body()).equals(expectedBytes), '实际公开二维码不是离线核对过的 QA 原图');
@@ -253,7 +247,7 @@ export async function runGovernance(h) {
     const events = await audit(E, 'config', id);
     assert.ok(events.some(e => e.action === 'restore' && e.actor_id === actors.E.id && e.details.source_release_id === good.receipt.release_id));
     receiptAudit(events, republished, actors.P.id);
-    return '用两份经本机离线核对的 QA 码比对公开图片字节：恢复只改草稿，重发后联系区、弹层均回到正确码，旧地址返回 404，服务卡不变；未使用真实企业码或手机扫码。';
+    return '用两份经本机离线核对的 QA 码比对公开图片字节：恢复只改草稿，重发后联系区回到正确码，旧地址返回 404，服务卡不变；未使用真实企业码或手机扫码。';
   });
 
   let previewTarget;

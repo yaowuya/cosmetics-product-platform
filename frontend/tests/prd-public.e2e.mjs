@@ -128,29 +128,17 @@ async function checkContact(h, page, openContact) {
   };
   await close();
 
-  const qr = Boolean(c.qr_asset_url), wx = Boolean(c.wechat_id), tel = Boolean(c.phone), mail = Boolean(c.email);
-  const channels = [qr, wx, tel, mail];
+  const qr = Boolean(c.qr_asset_url);
   assert.equal(await page.locator('.contact-business-card img').count(), Number(qr), '未发布二维码时不展示可扫码的图片');
-  await page.getByRole('button', { name: '预约配方师沟通', exact: true }).click();
-  await page.getByRole('dialog', { name: '联系商务合作', exact: true }).waitFor();
-  for (const [selector, enabled] of [['img.qr-image', qr], ['a[download]', qr], ['a[href^="tel:"]', tel], ['a[href^="mailto:"]', mail]]) {
-    assert.equal(await dialog.locator(selector).count(), Number(enabled), `只呈现已配置渠道：${selector}`);
-  }
-  assert.equal(await dialog.getByRole('button', { name: '复制', exact: true }).count(), Number(wx), '未配置微信号时不提供复制');
-  const text = await dialog.innerText();
-  assert.equal(text.includes('微信号：'), wx);
-  assert.equal(text.includes('电话：'), tel);
-  assert.equal(text.includes('邮箱：'), mail);
-  if (wx) assert.ok(text.includes(c.wechat_id), '微信号与发布资料不符');
-  if (mail) assert.ok(await dialog.locator('a[href^="mailto:"]').getAttribute('href') === `mailto:${c.email}`, '邮件入口与发布资料不符');
-  if (tel) assert.ok(await dialog.locator('a[href^="tel:"]').getAttribute('href') === `tel:${c.phone.replace(/[^\d+]/g, '')}`, '电话入口与发布资料不符');
+  assert.equal(await page.getByRole('button', { name: '预约配方师沟通', exact: true }).count(), 0, '公开联系页不再显示预约按钮');
+  assert.equal(await page.locator('.contact-business-copy h3').textContent(), qr ? '欢迎咨询' : '商务合作对接');
+  assert.equal(await page.locator('.contact-business-points').count(), Number(qr), '公众号说明只在配置二维码时显示');
   if (qr) {
-    const image = await imageMetrics(dialog.locator('img.qr-image'));
-    assert.ok(image.src === new URL(c.qr_asset_url, page.url()).href, '弹层与发布的二维码不符');
-    assert.ok(await dialog.locator('a[download]').evaluate(a => a.href) === image.src, '保存入口与所示码图不一致');
+    assert.deepEqual(await page.locator('.contact-business-points li').allTextContents(), ['扫码关注公众号', '解锁更多新品资讯']);
+    const image = await imageMetrics(page.locator('.contact-business-card img'));
+    assert.ok(image.src === new URL(c.qr_asset_url, page.url()).href, '联系卡与发布的二维码不符');
   }
   await close();
-  return channels.filter(x => !x).length; // 不向报告输出微信号、电话、邮箱或二维码地址
 }
 
 export async function runPublic(h) {
@@ -267,8 +255,8 @@ export async function runPublic(h) {
   }));
 
   await h.runCase('PUBLIC-CONTACT', async () => {
-    const missing = await checkContact(h, h.S, () => visit(h, h.S, '/contact'));
-    return `服务卡可预览和关闭，预约弹层与发布资料一致；${missing} 个未配置渠道的对应操作未出现。`;
+    await checkContact(h, h.S, () => visit(h, h.S, '/contact'));
+    return '服务卡可预览和关闭，公开联系页只展示二维码与公众号说明。';
   });
 
   await h.runCase('PUBLIC-POSTER', async () => narrow(h, async page => {
@@ -309,10 +297,10 @@ export async function runPublic(h) {
     await page.mouse.wheel(0, -distance - 100); await scrollEquals(0);
     await settledPoster(page, (index + 1) % await page.locator('.poster-dots button').count());
     await navigate(page, '产品目录'); await ready(page, '.catalog-results');
-    const missing = await checkContact(h, page, () => navigate(page, '联系我们'));
+    await checkContact(h, page, () => navigate(page, '联系我们'));
     assert.ok(await page.evaluate(() => innerWidth === 360 && document.documentElement.scrollWidth <= innerWidth + 1), '窄屏内容不得撑宽页面');
     await navigate(page, '首页'); await page.locator('.home-hero img').first().waitFor();
-    return `Chrome 360×520 窄屏模拟：纵读 ${distance}px 暂停，回顶续播，导航固定；四页切换、服务大图、联系弹层及 ${missing} 个缺项已核。非真机。`;
+    return `Chrome 360×520 窄屏模拟：纵读 ${distance}px 暂停，回顶续播，导航固定；四页切换、服务大图与联系卡已核。非真机。`;
   }));
 
   await h.runCase('PRD-18', async () => {

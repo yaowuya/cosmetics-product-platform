@@ -211,6 +211,8 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 .contact-points li{position:relative;padding-left:10px;font-size:12px;line-height:1.5;letter-spacing:.01em;color:var(--on-surface-variant)}
 /* 小圆点跟随文字颜色，浅色预览卡上也能保持精致可见。 */
 .contact-points li::before{content:'';position:absolute;left:0;top:.62em;width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.55}
+/* 公众号说明逐行展示，保持二维码卡右侧文案的阅读节奏。 */
+.contact-business-points{display:grid;gap:var(--space-xs)}
 .contact-service-visual{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:var(--radius-md);background:var(--secondary-container);color:var(--on-secondary-container)}
 .contact-service-visual[data-tone=mint]{background:var(--tertiary-container);color:var(--on-tertiary-container)}
 .contact-service-caption{justify-content:space-between;width:100%;padding-top:var(--space-sm);border-top:1px solid var(--outline-variant);font-size:12px;color:var(--on-surface-variant);text-align:left}

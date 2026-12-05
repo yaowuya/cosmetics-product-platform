@@ -306,13 +306,12 @@ try {
   }
   assert.equal(await page.locator('.contact-business-copy h3').textContent(), '欢迎咨询');
   assert.deepEqual(await page.locator('.contact-business-points li').allTextContents(), ['扫码关注公众号', '解锁更多新品资讯']);
+  const pointTops = await page.locator('.contact-business-points li').evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  assert.ok(pointTops[1] > pointTops[0], '解锁更多新品资讯另起一行');
   const contactQr = page.locator('.contact-business-card img');
   await contactQr.evaluate(image => image.decode());
   assert.equal(await contactQr.getAttribute('src'), media(30));
-  await page.getByRole('button', { name: '预约配方师沟通', exact: true }).click();
-  const contactDialog = page.getByRole('dialog', { name: '联系商务合作', exact: true });
-  await contactDialog.locator('img.qr-image').waitFor();
-  await contactDialog.getByText('扫码关注公众号，解锁更多新品资讯，欢迎咨询。', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '预约配方师沟通', exact: true }).count(), 0, '公开联系页不再显示预约按钮');
   console.log('H5 poster rotation, catalog cards, original detail images, private previews, and contact QR copy passed.');
 } finally {
   posterOne.release();

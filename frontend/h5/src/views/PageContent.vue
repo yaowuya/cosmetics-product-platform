@@ -115,7 +115,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keys));
             </ul>
             <p v-else-if="hasContact">欢迎沟通配方方案与样品寄送</p>
             <p v-else>{{ emptyContact }}</p>
-            <component :is="'button'" type="button" class="contact-primary" @click="open('contact', $event)">预约配方师沟通</component>
+            <!-- 公开页只展示二维码与公众号说明；草稿预览保留联系弹层入口，便于编辑核对渠道。 -->
+            <component v-if="preview" :is="'button'" type="button" class="contact-primary" @click="open('contact', $event)">预约配方师沟通</component>
           </div>
         </div>
       </section>

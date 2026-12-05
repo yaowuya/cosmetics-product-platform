@@ -47,10 +47,11 @@ async function audit(){
     assert.deepEqual(await publicSummary(h.S,h.sample),{names,posters});
     const second=await publicSummary(h.V,h.base);
     assert.deepEqual(second.names,['护肤','彩妆','香氛']);assert.equal(second.posters.length,3);
-    await h.open(h.V,'/contact');await button(h.V,'预约配方师沟通').click();
-    const contact=h.V.getByRole('dialog',{name:'联系商务合作',exact:true});
-    await contact.locator('a[href="mailto:qa-contact@example.invalid"]').waitFor();
-    const qr=contact.locator('img.qr-image');if(await qr.count())await qr.evaluate(i=>i.decode());
+    await h.open(h.V,'/contact');
+    await h.V.getByRole('heading',{name:'服务与合作',exact:true}).waitFor();
+    assert.equal(await button(h.V,'预约配方师沟通').count(),0,'公开联系页不再显示预约按钮');
+    const publishedContact=await h.V.evaluate(()=>fetch('/api/public/pages/contact').then(response=>response.json()));
+    assert.equal(publishedContact.body.business_contact.email,'qa-contact@example.invalid');
     return '同一构建在两个本机独立企业库：新企业 3 板块、3 张海报和自己的联系邮箱，样例企业的板块与海报未变。';
   });
 }

@@ -517,16 +517,8 @@ async function verify() {
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(await card.evaluate(element => element === document.activeElement), true);
     }
-    const primary = button(page, '预约配方师沟通');
-    assert.equal(await primary.count(), 1);
-    await primary.click();
-    const dialog = page.getByRole('dialog', { name: '联系商务合作', exact: true });
-    await dialog.locator('a[href="mailto:qa-contact@example.invalid"]').waitFor();
-    assert.equal(await dialog.locator('img, a[download], a[href^="tel:"], .contact-qr-placeholder').count(), 0);
-    assert.equal(await button(dialog, '复制').count(), 0);
-    await button(dialog, '关闭弹层').click();
-    await dialog.waitFor({ state: 'hidden' });
-    return '三张服务卡都能打开和关闭预览，预约弹层只显示已发布的邮箱';
+    assert.equal(await button(page, '预约配方师沟通').count(), 0, '公开联系页不再提供预约按钮');
+    return '三张服务卡都能打开和关闭预览，公开联系页不再显示预约按钮';
   });
 
   await h.runCase('DETAIL-TOKENS', async () => {
@@ -559,7 +551,7 @@ async function verify() {
   await h.runCase('RESPONSIVE', async () => {
     const page = h.V2;
     await page.setViewportSize({ width: 360, height: 620 });
-    for (const [route, ready] of [['/', '.home-hero'], ['/hot-new', '.poster-track'], ['/catalog', '.product-card'], ['/contact', '.contact-primary']]) {
+    for (const [route, ready] of [['/', '.home-hero'], ['/hot-new', '.poster-track'], ['/catalog', '.product-card'], ['/contact', '.contact-business-card']]) {
       await h.open(page, route);
       await page.locator(ready).first().waitFor({ state: 'attached' });
       const fits = await page.evaluate(() => {
