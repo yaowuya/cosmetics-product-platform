@@ -1,6 +1,7 @@
 """Read-only eligibility rules shared by individual checks, batch checks and publication."""
 from collections.abc import Iterator
 
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -9,7 +10,8 @@ from app.models import Asset, ContentItem
 from app.repositories import releases
 from app.repositories.items import get_item
 from app.schemas.common import Choice
-from app.schemas.content import effective_product_body, missing_item_fields
+from app.schemas.content import effective_product_body, missing_item_fields, visible_product_images
+from app.schemas.products import GALLERY_BOUNDS
 from app.services.directory import active_directory
 from app.services.items import item_view
 from app.services.media import resolve_asset_file
@@ -88,8 +90,11 @@ def _body_issues(db: Session, item: ContentItem, draft: dict | None, place_ids: 
     if item.kind not in {"product", "case"}:
         return _config_issues(item.config_slot, draft)
     missing = missing_item_fields(item.kind, draft, has_placement=bool(place_ids))
-    issues = [{"field": field, "reason": _PUBLICATION_MISSING_REASONS.get(field, "发布必填项未设置")}
-              for field in missing]
+    reasons = _PUBLICATION_MISSING_REASONS
+    if (bounds := GALLERY_BOUNDS.get(draft.get("product_template"))) and item.kind == "product":
+        low, high = bounds
+        reasons = {**reasons, "detail_asset_ids": f"需要上传 {low}–{high} 张详情竖图"}
+    issues = [{"field": field, "reason": reasons.get(field, "发布必填项未设置")} for field in missing]
     if item.kind == "case":
         issues.extend(_case_issues(db, draft))
     elif place_ids and not set(place_ids) <= active_directory(db).keys():
@@ -108,11 +113,27 @@ def _available(asset: Asset | None) -> bool:
     return True
 
 
-def _asset_issues(db: Session, draft: dict | None) -> list[dict]:
-    references = list(_image_fields(draft))
+def _square(asset: Asset) -> bool:
+    # The application registers immutable uploads. A publication check reads their real dimensions.
+    try:
+        with Image.open(resolve_asset_file(asset)) as image:
+            return image.width == image.height
+    except (AppError, OSError, ValueError, Image.DecompressionBombError):
+        return False
+
+
+def _asset_issues(db: Session, draft: dict | None, *, product: bool) -> list[dict]:
+    image_body = visible_product_images(draft) if product and draft is not None else draft
+    references = list(_image_fields(image_body))
     assets = releases.check_assets(db, {int(ident) for _, ident in references})
     # Keep every offending field, including repeated references to the same missing image.
-    return [{"field": field, "reason": "引用的图片不可用"} for field, ident in references if not _available(assets.get(ident))]
+    issues = [{"field": field, "reason": "引用的图片不可用"}
+              for field, ident in references if not _available(assets.get(ident))]
+    if product and draft is not None and draft.get("product_template") in GALLERY_BOUNDS:
+        square = assets.get(draft.get("thumbnail_asset_id"))
+        if square is not None and not any(issue["field"] == "thumbnail_asset_id" for issue in issues) and not _square(square):
+            issues.append({"field": "thumbnail_asset_id", "reason": "目录方图须为宽高一致的 1∶1 图片"})
+    return issues
 
 
 def review_snapshot(db: Session, item: ContentItem) -> tuple[dict | None, dict]:
@@ -123,7 +144,7 @@ def review_snapshot(db: Session, item: ContentItem) -> tuple[dict | None, dict]:
         snapshot = effective_product_body(snapshot)
     issues = [{"field": "id", "reason": "条目已归档"}] if item.archived_at is not None else []
     issues.extend(_body_issues(db, item, snapshot, view["place_ids"]))
-    issues.extend(_asset_issues(db, snapshot))
+    issues.extend(_asset_issues(db, snapshot, product=item.kind == "product"))
     return snapshot, {"id": str(item.id), "revision": view["revision"], "eligible": not issues,
                       "issues": issues, "place_ids": view["place_ids"]}
 

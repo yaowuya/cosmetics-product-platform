@@ -10,19 +10,10 @@ function registerPublicPaths() {
   };
   // Keep the runtime's tab lifecycle without rendering a second bar or reserving its height.
   if (config.tabBar) config.tabBar.shown = false;
-  const paths: Record<string, string[]> = { Catalog: ['/catalog'], Cases: ['/cases', '/cases/detail'],
-    Contact: ['/contact'], Product: ['/products'], Preview: ['/preview'] };
-  for (const [page, urls] of Object.entries(paths)) {
+  const paths = { Catalog: '/catalog', HotNew: '/hot-new', Contact: '/contact', Product: '/products', Preview: '/preview' };
+  for (const [page, path] of Object.entries(paths)) {
     const registered = routes.find(route => route.path === `/pages/${page}`);
-    if (!registered) continue;
-    for (const path of urls) {
-      if (routes.some(route => route.path === path)) continue;
-      // The case detail shares the component but must not enter the tab cache.
-      const meta = path === '/cases/detail'
-        ? { ...registered.meta, isTabBar: false, isQuit: false, tabBarIndex: undefined }
-        : registered.meta;
-      routes.push({ ...registered, path, meta });
-    }
+    if (registered && !routes.some(route => route.path === path)) routes.push({ ...registered, path });
   }
 }
 

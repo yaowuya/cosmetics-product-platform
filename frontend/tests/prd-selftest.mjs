@@ -7,14 +7,14 @@ const h=await createHarness(stage,dir);
 /** Capture public content by navigating the actual H5 pages; keep only stable, non-secret observations. */
 async function publicSummary(page,origin){
   await page.goto(origin+'/catalog');await page.locator('.board-tabs button').first().waitFor();const names=await page.locator('.board-tabs button').allTextContents();
-  await page.goto(origin+'/');await page.locator('.poster-slide img').first().waitFor();
+  await page.goto(origin+'/hot-new');await page.locator('.poster-slide img').first().waitFor();
   const slides=page.locator('.poster-slide'), dots=page.locator('.poster-dots button'), posters=[];
   const count=await slides.count();
   for(let index=0;index<count;index++){
     if(count>1)await dots.nth(index).click();
     posters.push(await slides.nth(index).locator('img').getAttribute('src'));
   }
-  await page.goto(origin+'/cases');await page.locator('.case-featured,.case-results .h5-empty strong').first().waitFor();return {names,posters,firstCase:(await page.locator('.case-featured strong').allTextContents()).join('')};
+  return {names,posters};
 }
 async function setup(){
   await h.runCase('LAB-ACCOUNTS',async()=>{await h.firstAccounts();assert.ok(await h.E.getByRole('link',{name:'全部产品',exact:true}).isVisible());return 'A、E、P 经 UI 首次改密并进入分权工作区；V/V2 是独立匿名上下文';});
@@ -35,11 +35,25 @@ async function setup(){
       else {await field(e,'邮箱（选填）').fill('qa-contact@example.invalid');}
       await h.save(e);await h.publish(p,addr);
     }
-    await h.open(h.V,'/catalog');await h.V.getByText('三板块专属目录',{exact:true}).waitFor();assert.deepEqual(await h.V.locator('.board-tabs button').allTextContents(),['护肤','彩妆','香氛']);return '独立空库通过 UI 配置 3 板块、独立海报/封面/服务/联系与案例筛选；1 张海报草稿被阻止发布，3 张后确认成功';
+    await h.open(h.V,'/catalog');await h.V.locator('.board-tabs button').first().waitFor();
+    assert.deepEqual(await h.V.locator('.board-tabs button').allTextContents(),['护肤','彩妆','香氛']);
+    assert.equal(await h.V.locator('.catalog-cover').count(),0);
+    return '独立空库通过 UI 配置 3 板块、海报、封面、联系与案例筛选；1 张海报草稿被阻止发布，3 张后确认成功';
   });
 }
 async function audit(){
-  await h.runCase('PRD-02',async()=>{const first=h.read('sample-before.json');assert.deepEqual(await publicSummary(h.S,h.sample),first);const second=await publicSummary(h.V,h.base);assert.deepEqual(second.names,['护肤','彩妆','香氛']);assert.equal(second.posters.length,3);await h.open(h.V,'/contact');await h.V.getByText('专属打样服务',{exact:true}).waitFor();await button(h.V,'合作咨询').click();await h.V.getByRole('dialog').waitFor();const qr=h.V.locator('.h5-dialog img.qr-image');assert.equal(await qr.count(),1,'second tenant QR was not released');await qr.evaluate(i=>i.decode());assert.ok(!(await h.V.locator('body').innerText()).includes('微肽'));return '同一构建在两个本机独立企业库：新企业3板块/3海报/自有服务与码，样例企业的板块、海报与首案例未变。非云端或异机部署';});
+  await h.runCase('PRD-02',async()=>{
+    const {names,posters}=h.read('sample-before.json');
+    assert.deepEqual(await publicSummary(h.S,h.sample),{names,posters});
+    const second=await publicSummary(h.V,h.base);
+    assert.deepEqual(second.names,['护肤','彩妆','香氛']);assert.equal(second.posters.length,3);
+    await h.open(h.V,'/contact');
+    await h.V.getByRole('heading',{name:'服务与合作',exact:true}).waitFor();
+    assert.equal(await button(h.V,'预约配方师沟通').count(),0,'公开联系页不再显示预约按钮');
+    const publishedContact=await h.V.evaluate(()=>fetch('/api/public/pages/contact').then(response=>response.json()));
+    assert.equal(publishedContact.body.business_contact.email,'qa-contact@example.invalid');
+    return '同一构建在两个本机独立企业库：新企业 3 板块、3 张海报和自己的联系邮箱，样例企业的板块与海报未变。';
+  });
 }
 try{
  if(stage==='setup')await setup();

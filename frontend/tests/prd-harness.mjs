@@ -102,7 +102,8 @@ export async function createHarness(stage,directory) {
           await row.locator(depth===chain.length-1?'label.el-checkbox':'.el-cascader-node__label').click();
         }
       }
-      await dialog.getByRole('heading',{name:'展示位置',exact:true}).click();
+      // 板块靠下时级联菜单会盖住表单标题；点弹窗/抽屉标题关闭菜单，避免误关表单。
+      await dialog.locator('.el-dialog__title, .el-drawer__title').first().click();
     }
     const save=button(dialog.locator('footer'),'保存');
     if(o.omitLong){

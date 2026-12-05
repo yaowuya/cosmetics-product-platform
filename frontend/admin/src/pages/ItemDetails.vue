@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { message, rows, text, withQuery, type Body, type CatalogNode, type Item, type Page, type Version } from '../../../shared/contracts.ts';
+import { getFormulaCodes, getProductTemplate } from '../../../shared/product-presentation.ts';
 import { draftImage, nodePath } from '../editor.ts';
 import { request } from '../session.ts';
-import { basicFields, caseBasicFields, caseDetails, caseExtraFields, caseMedia, detailFields, productDetailAssets, productMedia } from './item-fields.ts';
+import { basicFields, caseBasicFields, caseDetails, caseExtraFields, caseMedia, formatFormulaCode,
+  productDetailAssets, productDetailFieldsFor, productGallery, productIdentifiers, productMediaFor, productTemplateLabels } from './item-fields.ts';
 
 /** Read-only list dialog for one item ID: show its saved draft, or its actual release snapshot if there is no draft. */
 const props=defineProps<{id:string;nodes:readonly CatalogNode[]}>();
@@ -17,8 +19,14 @@ const item=computed(()=>snapshot.value?.item);
 const version=computed(()=>snapshot.value?.version);
 const body=computed(()=>item.value?.draft??version.value?.body??null);
 const product=computed(()=>item.value?.kind==='product');
+const productTemplate=computed(()=>getProductTemplate(body.value??{}));
+const formulaCodes=computed(()=>getFormulaCodes(body.value??{}));
 const fields=computed(()=>product.value?basicFields:[...caseBasicFields,...caseExtraFields]);
-const fieldsLong=computed(()=>product.value?detailFields:caseDetails);
+const fieldsLong=computed(()=>product.value?productDetailFieldsFor(productTemplate.value):caseDetails);
+function valueFor(field:string){
+  if(productTemplate.value==='export'&&field==='formula_no')return productIdentifiers(body.value??{}).codes[0]??'—';
+  return text(body.value?.[field])||'—';
+}
 const positions=computed(()=>version.value?.place_ids??item.value?.place_ids??[]);
 const sourceLabel=computed(()=>{
   const state=item.value?.archived_at?'已归档 · ':'';
@@ -27,10 +35,10 @@ const sourceLabel=computed(()=>{
 });
 const revisionLabel=computed(()=>version.value?`版本 ${version.value.seq}`:`修订 ${item.value?.revision??''}`);
 const media = computed(() => {
-  const slots = (product.value ? productMedia : caseMedia).map(({key,label}) => ({key,label,url:imageUrl(body.value?.[key])}));
+  const slots = (product.value ? productMediaFor(productTemplate.value) : caseMedia).map(({key,label}) => ({key,label,url:imageUrl(body.value?.[key])}));
   if (!product.value) return slots;
-  const detail = productDetailAssets(body.value);
-  return [...slots, ...detail.map((id, index) => ({key:`detail-${index}`,label:`详情竖图 ${index+1}`,url:imageUrl(id)}))];
+  const detail = productDetailAssets(body.value), gallery=productGallery(productTemplate.value);
+  return [...slots, ...detail.map((id, index) => ({key:`detail-${index}`,label:`${gallery.label} ${index+1}`,url:imageUrl(id)}))];
 });
 
 function imageUrl(value:unknown){
@@ -105,8 +113,15 @@ onBeforeUnmount(()=>{viewing=false;});
           <dl class="viewer-facts">
             <div v-for="field in fields" :key="field.key"><dt>{{ field.label }}</dt><dd>{{ text(body[field.key])||'—' }}</dd></div>
             <template v-if="product">
-              <div><dt>是否生产过</dt><dd>{{ text(body.production_status)||'—' }}</dd></div>
-              <div class="viewer-wide"><dt>简短功效</dt><dd>{{ text(body.short_benefit)||'—' }}</dd></div>
+              <div><dt>展示模板</dt><dd>{{ productTemplateLabels[productTemplate] }}</dd></div>
+              <template v-if="productTemplate==='standard'">
+                <div><dt>配方编号</dt><dd>
+                  <ul v-if="formulaCodes.length" class="viewer-formulas"><li v-for="(entry,index) in formulaCodes" :key="index">{{ formatFormulaCode(entry) }}</li></ul>
+                  <template v-else>—</template>
+                </dd></div>
+                <div><dt>是否生产过</dt><dd>{{ text(body.production_status)||'—' }}</dd></div>
+                <div class="viewer-wide"><dt>简短功效</dt><dd>{{ text(body.short_benefit)||'—' }}</dd></div>
+              </template>
             </template>
             <template v-else>
               <div><dt>案例分类</dt><dd>{{ categoryName||text(body.category_key)||'不指定' }}</dd></div>
@@ -119,7 +134,7 @@ onBeforeUnmount(()=>{viewing=false;});
         <section class="viewer-section">
           <h2>{{ product?'产品详情':'案例内容' }}</h2>
           <dl class="viewer-facts">
-            <div v-for="field in fieldsLong" :key="field.key" class="viewer-wide"><dt>{{ field.label }}</dt><dd>{{ text(body[field.key])||'—' }}</dd></div>
+            <div v-for="field in fieldsLong" :key="field.key" class="viewer-wide"><dt>{{ field.label }}</dt><dd>{{ valueFor(field.key) }}</dd></div>
           </dl>
         </section>
         <section class="viewer-section">
@@ -159,6 +174,7 @@ onBeforeUnmount(()=>{viewing=false;});
 .viewer-facts,.viewer-assets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin:0}
 .viewer-facts dt,.viewer-assets figcaption{color:var(--muted);font-size:12px;margin-bottom:4px}
 .viewer-facts dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.viewer-formulas{margin:0;padding:0;list-style:none}
 .viewer-wide{grid-column:1/-1}
 .viewer-assets figure{margin:0}
 .viewer-assets img{display:block;max-width:100%;max-height:190px;object-fit:contain;border-radius:6px}

@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.ids import invalid, parse_id
 from app.schemas.common import Choice
+from app.schemas.products import GALLERY_BOUNDS, PRODUCT_TEMPLATES, gallery_bounds
 
 
 class NewDraft(BaseModel):
@@ -50,7 +51,10 @@ DIRECTORY_LEVELS = ("board", "category", "subcategory")
 _ITEM_FIELDS = {
     "product": {
         "name": str, "short_benefit": str, "benefit": str, "ingredients": str, "highlights": str,
-        "formula_no": str, "english_name": str, "thumbnail_asset_id": "id", "cover_asset_id": "id",
+        "formula_no": str, "formula_codes": [{"label": str, "code": str}],
+        "product_template": PRODUCT_TEMPLATES, "registration_no": str, "dosage_form": str,
+        "structure": str, "applicable_scope": str, "description": str,
+        "english_name": str, "thumbnail_asset_id": "id", "cover_asset_id": "id", "detail_cover_asset_id": "id",
         "detail_asset_id": "id", "detail_asset_ids": "gallery_ids",
         "production_status": frozenset({"已生产", "未生产", "待确认"}),
     },
@@ -65,23 +69,36 @@ _REQUIRED_ITEM_FIELDS = {
                 "cover_asset_id"),
     "case": ("brand_name", "product_name", "highlight", "image_asset_id"),
 }
+_REQUIRED_TEMPLATE_FIELDS = {
+    "medical": ("name", "benefit", "structure", "applicable_scope", "registration_no", "dosage_form",
+                "thumbnail_asset_id", "detail_cover_asset_id"),
+    "export": ("name", "benefit", "formula_no", "ingredients", "description", "thumbnail_asset_id", "detail_cover_asset_id"),
+}
 
 
 def missing_item_fields(kind: str, body: dict, *, has_placement: bool) -> list[str]:
-    """Report normal product and case omissions in an already normalized body."""
-    missing = [field for field in _REQUIRED_ITEM_FIELDS.get(kind, ()) if field not in body]
-    if kind == "product":
-        # An explicit empty gallery removes the old single image; absence preserves legacy drafts.
-        gallery_field = "detail_asset_ids" if "detail_asset_ids" in body else "detail_asset_id"
-        if not body.get(gallery_field):
-            missing.append(gallery_field)
-        if not has_placement:
-            missing.append("place_ids")
+    """Report omissions for the stored template, keeping the standard rules for legacy bodies."""
+    required = _REQUIRED_ITEM_FIELDS.get(kind, ())
+    if kind != "product":
+        return [field for field in required if field not in body]
+
+    template = body.get("product_template")
+    required = _REQUIRED_TEMPLATE_FIELDS.get(template, required)
+    missing = ["formula_codes" if field == "formula_no" and "formula_codes" in body else field
+               for field in required if field not in body]
+    # An explicit empty gallery removes the old single image; absence preserves legacy drafts.
+    gallery_field = "detail_asset_ids" if "detail_asset_ids" in body else "detail_asset_id"
+    count = len(body.get(gallery_field, ())) if gallery_field == "detail_asset_ids" else int(bool(body.get(gallery_field)))
+    minimum, maximum = gallery_bounds(body)
+    if not minimum <= count <= maximum:
+        missing.append("detail_asset_ids" if template in GALLERY_BOUNDS else gallery_field)
+    if not has_placement:
+        missing.append("place_ids")
     return missing
 
 
 def _list_value(value: Any, rule: Any, field: str) -> list:
-    if not isinstance(value, list) or (rule == "gallery_ids" and len(value) > 3):
+    if not isinstance(value, list):
         raise invalid(field)
     if rule in ("ids", "gallery_ids"):
         for index, ident in enumerate(value):
@@ -114,8 +131,8 @@ def _shape_object(source: dict, fields: dict, path: str = "") -> dict:
             raise invalid(field)
         if isinstance(value, str):
             value = value.strip()
-        # A provided gallery must be an array. Empty means remove every selected long image.
-        if (value is not None and value != "") or fields[key] == "gallery_ids":
+        # Explicit empty arrays remove selected images or formulas, including any legacy fallback.
+        if (value is not None and value != "") or fields[key] == "gallery_ids" or key == "formula_codes":
             clean[key] = _field_value(value, fields[key], field)
     return clean
 
@@ -130,12 +147,45 @@ def effective_product_body(body: dict) -> dict:
 def catalog_image_id(body: dict) -> str | None:
     """Return the independent card image without ever substituting the wide detail cover."""
     square = body.get("thumbnail_asset_id")
-    return square if square and square != body.get("cover_asset_id") else None
+    return square if body.get("product_template") in GALLERY_BOUNDS or square != body.get("cover_asset_id") else None
 
 
 def catalog_thumbnail_source(body: dict) -> str | None:
-    """Choose input for a square derivative, preferring the independent catalog image."""
-    return catalog_image_id(body) or body.get("cover_asset_id")
+    """Use a legacy wide cover for a thumbnail only when the stored template permits it."""
+    square = catalog_image_id(body)
+    return square if square or body.get("product_template") in GALLERY_BOUNDS else body.get("cover_asset_id")
+
+
+def product_cover_field(body: dict) -> str:
+    """Select the active cover role from the persisted template, independent of legacy presentation."""
+    return "detail_cover_asset_id" if body.get("product_template") in GALLERY_BOUNDS else "cover_asset_id"
+
+
+def visible_product_images(body: dict) -> dict:
+    """Select references used by the current product template, leaving inactive roles in storage."""
+    active = effective_product_body(body)
+    fields = ("thumbnail_asset_id", "detail_asset_id", "detail_asset_ids", product_cover_field(active))
+    return {field: active[field] for field in fields if field in active}
+
+
+def _shape_product(body: dict) -> dict:
+    clean = _shape_object(effective_product_body(body), _ITEM_FIELDS["product"])
+    _, maximum = gallery_bounds(clean)
+    if len(clean.get("detail_asset_ids", [])) > maximum:
+        raise invalid("detail_asset_ids")
+    if "formula_codes" in clean:
+        rows = clean["formula_codes"]
+        for position, row in enumerate(rows):
+            if "code" not in row:
+                raise invalid(f"formula_codes.{position}.code")
+        # The standard template's leading code is a compatibility alias. Dedicated templates may
+        # retain those rows for switching back, while owning an independent registration or formula.
+        if clean.get("product_template") not in GALLERY_BOUNDS:
+            if rows:
+                clean["formula_no"] = rows[0]["code"]
+            else:
+                clean.pop("formula_no", None)
+    return clean
 
 
 def shape_body(kind: str, config_slot: str | None, body: dict) -> dict:
@@ -150,5 +200,6 @@ def shape_body(kind: str, config_slot: str | None, body: dict) -> dict:
         return _shape_object(source, CONFIG_FIELDS[config_slot])
     if kind not in _ITEM_FIELDS or config_slot is not None:
         raise invalid("kind")
-    source = effective_product_body(body) if kind == "product" and isinstance(body, dict) else body
-    return _shape_object(source, _ITEM_FIELDS[kind])
+    if kind == "product" and isinstance(body, dict):
+        return _shape_product(body)
+    return _shape_object(body, _ITEM_FIELDS[kind])

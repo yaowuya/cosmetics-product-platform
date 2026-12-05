@@ -2,7 +2,7 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import case, delete, exists, func, or_, select
+from sqlalchemy import case, delete, exists, func, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Account, ContentItem, Draft, DraftPlace, Release, ReleasePlace
@@ -116,6 +116,19 @@ def _matches_place(node_id: int):
     return case((Draft.item_id.is_not(None), draft_place), else_=release_place)
 
 
+def _matches_search(kind: str, search: str, names: tuple[str, str]):
+    body = case((Draft.item_id.is_not(None), Draft.body), else_=Release.body)
+    fields = (*names, "registration_no") if kind == "product" else names
+    conditions = [func.json_unquote(func.json_extract(body, f"$.{name}")).contains(search, autoescape=True)
+                  for name in fields]
+    if kind == "product":
+        # Match JSON array elements, rather than their serialized string or adjacent fields.
+        codes = func.lower(func.json_extract(body, "$.formula_codes[*].code"))
+        escaped = search.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        conditions.append(func.json_search(codes, "one", f"%{escaped}%", literal_column("'!'")).is_not(None))
+    return or_(*conditions)
+
+
 def page_with_display_release(db: Session, kind: str, *, state: str | None, has_draft: bool | None,
                               node_id: int | None, search: str | None, names: tuple[str, str],
                               page: int, page_size: int) -> tuple[int, Sequence[tuple[ContentItem, Release | None]]]:
@@ -124,9 +137,7 @@ def page_with_display_release(db: Session, kind: str, *, state: str | None, has_
     if node_id is not None:
         query = query.where(_matches_place(node_id))
     if search:
-        body = case((Draft.item_id.is_not(None), Draft.body), else_=Release.body)
-        query = query.where(or_(*(func.json_unquote(func.json_extract(body, f"$.{name}")).contains(search, autoescape=True)
-                                 for name in names)))
+        query = query.where(_matches_search(kind, search, names))
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     rows = db.execute(query.order_by(ContentItem.id).offset((page - 1) * page_size).limit(page_size)).tuples().all()
     return total, rows

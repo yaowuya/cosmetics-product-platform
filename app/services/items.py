@@ -6,8 +6,9 @@ from app.core.ids import invalid, parse_id
 from app.models import Account, ContentItem, Release
 from app.repositories import directory, items
 from app.schemas.content import missing_item_fields, shape_body
+from app.schemas.products import GALLERY_BOUNDS, present_product
 from app.services.auth import ensure_editor
-from app.services.directory import validate_draft_tree
+from app.services.directory import active_directory, validate_draft_tree
 
 
 def normalize_body(kind: str, config_slot: str | None, body: dict) -> dict:
@@ -51,7 +52,25 @@ def item_view(db: Session, item: ContentItem) -> dict:
 
 def read_item(db: Session, item_id: int) -> dict:
     """Read a known identity in any lifecycle state, or report item_not_found."""
-    return item_view(db, _require_item(items.get_item(db, item_id)))
+    return present_staff_item(db, item_view(db, _require_item(items.get_item(db, item_id))))
+
+
+def present_staff_item(db: Session, view: dict, nodes: dict[str, dict] | None = None) -> dict:
+    """Resolve the editor's display fields independently of the bodies used for writes and publication."""
+    draft, live = view["draft"], view["live"]
+    if view["kind"] != "product" or (draft is None and live is None):
+        return view
+    if nodes is None:
+        nodes = active_directory(db)
+    places = view["place_ids"]
+    result = dict(view)
+    if draft is not None:
+        result["draft"] = present_product(draft, places, nodes)
+    if live is not None:
+        # The editable draft may have moved independently of its still-published predecessor.
+        live_places = places if draft is None else [str(ident) for ident in items.release_place_ids(db, int(view["live_id"]))]
+        result["live"] = present_product(live, live_places, nodes)
+    return result
 
 
 def fixed_config(db: Session, slot: str) -> dict:
@@ -85,7 +104,11 @@ def _draft_input(db: Session, kind: str, config_slot: str | None, body: dict, pl
                  require_complete: bool) -> tuple[dict, set[int]]:
     normalized = normalize_body(kind, config_slot, body)
     if require_complete:
-        missing = missing_item_fields(kind, normalized, has_placement=bool(place_ids))
+        if kind == "product" and normalized.get("product_template") in GALLERY_BOUNDS:
+            # Dedicated templates can start as named drafts. Publication enforces completeness.
+            missing = [] if "name" in normalized else ["name"]
+        else:
+            missing = missing_item_fields(kind, normalized, has_placement=bool(place_ids))
         if missing:
             raise AppError(422, "invalid_body", "请补齐必填项后保存草稿",
                            [{"field": field, "reason": "必填项未设置"} for field in missing])
@@ -118,26 +141,34 @@ def new_item(db: Session, kind: str, body: dict, place_ids: list[str], actor: Ac
     ensure_editor(db, actor)
     normalized, places = _draft_input(db, kind, None, body, place_ids, require_complete=True)
     item = items.create_item(db, kind)
-    view = _persist_draft(db, item, normalized, places, actor.id)
+    view = present_staff_item(db, _persist_draft(db, item, normalized, places, actor.id))
     db.commit()
     return view
 
 
 def update_draft(db: Session, item_id: int, expected_revision: str, body: dict, place_ids: list[str],
                  actor: Account) -> dict:
-    """Commit an editor save with required-field checking for products and cases."""
-    view = save_draft(db, item_id, expected_revision, body, place_ids, actor, require_complete=True)
+    """Commit a revision-checked save using the selected template's editor requirements."""
+    view = present_staff_item(db, save_draft(db, item_id, expected_revision, body, place_ids, actor, require_complete=True))
     db.commit()
     return view
 
 
-def _list_entry(db: Session, item: ContentItem, display_release: Release | None, names: tuple[str, str]) -> dict:
-    view = item_view(db, item)
-    body = view["draft"] if view["draft"] is not None else (display_release.body if display_release else {})
+def _list_entry(db: Session, item: ContentItem, display_release: Release | None, names: tuple[str, str],
+                nodes: dict[str, dict] | None) -> dict:
+    view = present_staff_item(db, item_view(db, item), nodes)
+    body = view["draft"] if view["draft"] is not None else view["live"]
     if view["draft"] is None and item.live_id is None and display_release is not None:
         # A withdrawn release identifies an offline item to staff; it must not become view["live"].
         view["place_ids"] = [str(ident) for ident in items.release_place_ids(db, display_release.id)]
-    return {**view, "summary": {name: body.get(name) for name in names}}
+        body = display_release.body
+        if nodes is not None:
+            body = present_product(body, view["place_ids"], nodes)
+    body = body or {}
+    summary = {name: body.get(name) for name in names}
+    if item.kind == "product":
+        summary.update({key: body[key] for key in ("product_template", "formula_codes", "registration_no") if key in body})
+    return {**view, "summary": summary}
 
 
 def list_items(db: Session, kind: str, *, q: str | None, node_id: str | None, state: str | None,
@@ -149,5 +180,6 @@ def list_items(db: Session, kind: str, *, q: str | None, node_id: str | None, st
         db, kind, state=state, has_draft=has_draft, node_id=node, search=q.strip() if q else None,
         names=names, page=page, page_size=page_size,
     )
-    return {"items": [_list_entry(db, item, release, names) for item, release in rows],
+    nodes = active_directory(db) if kind == "product" and rows else None
+    return {"items": [_list_entry(db, item, release, names, nodes) for item, release in rows],
             "total": total, "page": page, "page_size": page_size}

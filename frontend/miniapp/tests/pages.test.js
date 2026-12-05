@@ -88,6 +88,72 @@ test('catalog keeps appended rows and scroll on tab-detail return and board roun
   page.onUnload();
 });
 
+test('medical and export boards retain the square image, product name and supplied short benefit', async t => {
+  const cards = [
+    { board:'51', boardName:'二类', id:'81', template:'medical', name:'示例敷料', short:'示例护理功效', image:'/api/public/media/91' },
+    { board:'52', boardName:'外贸', id:'82', template:'export', name:'示例洁面乳', short:'示例清洁功效', image:'/api/public/media/92' },
+  ];
+  const { page } = harness('catalog', url => {
+    if (url.pathname.endsWith('/pages/catalog')) return {page:'catalog',body:{}};
+    if (url.pathname.endsWith('/catalog')) return {
+      nodes:cards.map(({board,boardName}) => ({id:board,parent_id:null,level:'board',name:boardName})), counts:{'51':1,'52':1},
+    };
+    const card = cards.find(({board}) => board === url.searchParams.get('board_id'));
+    return {...response(1,[card.id]),items:[{id:card.id,body:{
+      product_template:card.template,name:card.name,short_benefit:card.short,catalog_image_url:card.image,
+    }}]};
+  });
+  t.after(() => page.onUnload());
+  await page.onLoad();
+  for (const card of cards) {
+    await page.onBoard(event({id:card.board}));
+    assert.equal(page.data.board,card.board);
+    assert.equal(page.data.items.length,1);
+    const { id,name,short,image } = page.data.items[0];
+    assert.deepEqual({id,name,short,image},{id:card.id,name:card.name,short:card.short,image:`https://published.example.cn${card.image}`});
+  }
+});
+
+test('catalog keeps mounted cards on tab return and removes unpublished results after revalidating', async () => {
+  let published = true;
+  const { page } = harness('catalog', url => {
+    if (url.pathname.endsWith('/pages/catalog')) return {page:'catalog',body:{
+      cover_asset_url:'/api/public/media/61', cover_thumbnail_url:'/api/public/media/61/display-thumbnail',
+    }};
+    if (!url.pathname.endsWith('/products')) return directory(url);
+    return { ...response(1,published ? [id] : []), items: published ? [{ id, body: {
+      name: '产品', catalog_thumbnail_url: '/api/public/media/62/catalog-thumbnail',
+    } }] : [] };
+  });
+  await page.onLoad();
+  await page.onShow?.();
+  const cover = page.data.cover;
+  assert.equal(cover.image,'https://published.example.cn/api/public/media/61/display-thumbnail');
+  page.onRightScroll({detail:{scrollTop:470}});
+  const cards = page.data.items;
+  await page.onShow?.();
+  assert.equal(page.data.items,cards);
+  assert.equal(page.data.cover,cover);
+  assert.equal(page.currentView().right,470);
+
+  page.onCoverError(event({src:cover.image}));
+  page.onImageError(event({id,src:cards[0].thumbnail,version:cards[0].imageVersion}));
+  assert.equal(page.data.failedThumbnails[id],cards[0].thumbnail);
+  await page.onShow();
+  assert.equal(page.data.items,cards);
+  assert.equal(page.data.coverFailed,false);
+  assert.equal(page.data.failedThumbnails[id],undefined);
+
+  published = false;
+  const refreshing = page.onShow?.();
+  assert.equal(page.data.items,cards);
+  assert.equal(page.data.configPhase,'ready');
+  await refreshing;
+  assert.deepEqual(page.data.items,[]);
+  assert.equal(page.data.phase,'empty');
+  page.onUnload();
+});
+
 test('catalog treats whitespace as category browsing while retaining the text being typed', async () => {
   const { page,calls } = harness('catalog',directory);
   await page.onLoad();
@@ -235,17 +301,18 @@ test('product re-reads the current publication and never substitutes the previou
   page.onUnload();
 });
 
-test('product gallery errors affect only the failed original and reset on retry', async () => {
-  const urls = ['67','68','69'].map(number => `/api/public/media/${number}`);
+test('the twentieth gallery original can fail independently and reset on retry', async () => {
+  const urls = Array.from({length:20}, (_, index) => `/api/public/media/${67 + index}`);
   const origin = 'https://published.example.cn';
   const { page } = harness('product', () => ({id,body:{
     cover_asset_url:'/api/public/media/66',detail_asset_urls:urls,
   }}));
   await page.onLoad({id});
   assert.deepEqual(page.data.detail.gallery,urls.map(url => origin + url));
-  const error = event({src:origin + urls[1],version:page.data.galleryVersion});
+  const lastImage = origin + urls[19];
+  const error = event({src:lastImage,version:page.data.galleryVersion});
   page.onLongError(error);
-  assert.deepEqual(page.data.failedGallery,{[origin + urls[1]]:true});
+  assert.deepEqual(page.data.failedGallery,{[lastImage]:true});
   assert.equal(page.data.coverFailed,false);
   await page.onRetry();
   page.onLongError(error);
@@ -284,19 +351,209 @@ test('cases request current tags, append in order, and retain tab state when ope
   page.onUnload();
 });
 
-test('case distinguishes retryable connection errors from withdrawn detail', async () => {
+test('case cards use their own thumbnails, stay mounted on tab return, and drop withdrawn cases', async () => {
+  let published = true;
+  const original = '/api/public/media/62';
+  const thumbnail = `${original}/display-thumbnail`;
+  const { page } = harness('cases', url => {
+    if (url.pathname.endsWith('/pages/cases')) return {page:'cases',body:{}};
+    const body = {brand_name:'品牌',image_asset_url:original};
+    const items = [{id,body:{...body,image_thumbnail_url:thumbnail}},
+      {id:'72',body:{...body,image_thumbnail_url:'/api/public/media/63/display-thumbnail'}}];
+    const visible = published ? items : items.slice(1);
+    return {...response(1,visible.map(item => item.id)),items:visible};
+  });
+  await page.onLoad();
+  await page.onShow();
+  const cards = page.data.items;
+  assert.deepEqual(cards.map(item => item.image),[thumbnail,original].map(path => `https://published.example.cn${path}`));
+  await page.onShow();
+  assert.equal(page.data.items,cards);
+  page.onCardImageError(event({id,src:cards[0].image}));
+  assert.equal(page.data.brokenImages[id],cards[0].image);
+  await page.onShow();
+  assert.equal(page.data.items,cards);
+  assert.equal(page.data.brokenImages[id],undefined);
+  published = false;
+  const refreshing = page.onShow();
+  assert.equal(page.data.items,cards);
+  await refreshing;
+  assert.deepEqual(page.data.items.map(item => item.id),['72']);
+  page.onUnload();
+});
+
+test('case distinguishes retryable connection errors from withdrawn detail', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let outcome = new Error('offline');
   const { page,calls,actions } = harness('case', () => outcome);
-  await page.onLoad({id});
+  const opening = page.onLoad({id});
+  for (let retry = 0; retry < 5; retry++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(1000);
+  }
+  await opening;
   assert.equal(page.data.phase,'error');
   outcome = 404;
   await page.onRetry();
   assert.equal(page.data.phase,'missing');
   assert.equal(page.data.detail,null);
   await page.onRetry();
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,7);
   page.onBack();
   assert.deepEqual(actions.at(-1),['switchTab','/pages/cases/index']);
+  page.onUnload();
+});
+
+test('direct product entry can recover on the fifth retry and stops waiting when unloaded', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let remaining = 5;
+  const { page, calls } = harness('product', () => remaining-- ? 403 : { id, body: { name: '产品' } });
+  const opening = page.onLoad({ id });
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await new Promise(setImmediate);
+    assert.equal(calls.length, attempt);
+    assert.equal(page.data.phase, 'loading');
+    t.mock.timers.tick(1000);
+  }
+  await opening;
+  assert.equal(page.data.phase, 'ready');
+  assert.equal(calls.length, 6);
+  page.onUnload();
+
+  const offline = harness('case', () => new Error('offline'));
+  const pending = offline.page.onLoad({ id });
+  await new Promise(setImmediate);
+  offline.page.onUnload();
+  t.mock.timers.tick(10000);
+  await pending;
+  assert.equal(offline.calls.length, 1);
+  assert.equal(offline.page.data.phase, 'loading');
+});
+
+test('catalog retries the initial list after metadata succeeds and leaves later paging single-attempt', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let listReads = 0;
+  const { page } = harness('catalog', url => {
+    if (url.pathname.endsWith('/products') && ++listReads !== 2) return new Error('offline');
+    return directory(url);
+  });
+  const opening = page.onLoad();
+  await new Promise(setImmediate);
+  assert.equal(page.data.configPhase, 'ready');
+  assert.equal(page.data.phase, 'loading');
+  t.mock.timers.tick(1000);
+  await opening;
+  assert.equal(page.data.phase, 'ready');
+  await page.onLoadMore();
+  assert.equal(page.data.phase, 'append-error');
+  assert.equal(listReads, 3);
+  page.onUnload();
+});
+
+test('contact retries a gateway response that does not contain the requested publication', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const replies = [{ message: 'upstream unavailable' }, { page: 'contact', body: {} }];
+  const { page, calls } = harness('contact', () => replies.shift());
+  const opening = page.onLoad();
+  await new Promise(setImmediate);
+  assert.equal(page.data.phase, 'loading');
+  t.mock.timers.tick(1000);
+  await opening;
+  assert.equal(page.data.phase, 'empty');
+  assert.equal(calls.length, 2);
+  page.onUnload();
+});
+
+test('home keeps loading until the published page recovers and stops retrying once it opens', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const failures = [new Error('offline'), 403, '<html>gateway</html>'];
+  const { page, calls } = harness('home', () => failures.length
+    ? failures.shift() : { page: 'home', body: { poster_asset_urls: ['/api/public/media/1'] } });
+  const opening = page.onLoad();
+  await new Promise(setImmediate);
+  page.onShow();
+  page.onHide();
+  t.mock.timers.tick(10000);
+  assert.equal(calls.length, 1);
+  await page.onShow();
+  for (let attempts = 1; attempts <= 3; attempts++) {
+    assert.equal(page.data.phase, 'loading');
+    t.mock.timers.tick(999);
+    assert.equal(calls.length, attempts);
+    t.mock.timers.tick(1);
+    await new Promise(setImmediate);
+  }
+  await opening;
+  assert.equal(page.data.phase, 'ready');
+  t.mock.timers.tick(10000);
+  assert.equal(calls.length, 4);
+  page.onUnload();
+});
+
+test('home offers manual retry after six failed page requests and cancels retries on unload', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { page, calls } = harness('home', () => 403);
+  const opening = page.onLoad();
+  await new Promise(setImmediate);
+  for (let retry = 0; retry < 5; retry++) {
+    assert.equal(page.data.phase, 'loading');
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+  }
+  await opening;
+  assert.equal(page.data.phase, 'error');
+  t.mock.timers.tick(10000);
+  assert.equal(calls.length, 6);
+  const manual = page.retry();
+  await new Promise(setImmediate);
+  assert.equal(page.data.phase, 'loading');
+  page.onUnload();
+  t.mock.timers.tick(10000);
+  await manual;
+  assert.equal(calls.length, 7);
+});
+
+test('home does not retry a missing published page', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { page, calls } = harness('home', () => 404);
+  await page.onLoad();
+  assert.equal(page.data.phase, 'error');
+  t.mock.timers.tick(10000);
+  assert.equal(calls.length, 1);
+  page.onUnload();
+});
+
+test('home retries failed poster rounds without reloading page data and ignores old image events', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { page, calls } = harness('home', () => ({page:'home',body:{poster_asset_urls:['/api/public/media/1']}}));
+  await page.onLoad();
+  page.onShow();
+  const src = page.data.posters[0];
+  const currentImage = () => event({ src, version: page.data.posterVersion });
+  for (let retry = 0; retry < 5; retry++) {
+    const failed = currentImage();
+    page.onPosterError(failed);
+    assert.equal(page.data.phase, 'loading');
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+    assert.equal(page.data.phase, 'ready');
+    assert.equal(page.data.mountedPosters[src], true);
+    page.onPosterError(failed);
+    assert.equal(page.data.phase, 'ready');
+  }
+  page.onPosterError(currentImage());
+  t.mock.timers.tick(10000);
+  assert.equal(page.data.phase, 'error');
+  assert.match(page.data.message, /图片/);
+  assert.equal(calls.length, 1);
+  await page.retry();
+  page.onPosterError(currentImage());
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  page.onPosterLoad(currentImage());
+  t.mock.timers.tick(10000);
+  assert.equal(page.data.phase, 'ready');
+  assert.equal(calls.length, 2);
   page.onUnload();
 });
 
@@ -364,6 +621,45 @@ test('home prefetches only the next poster and waits for it before rotating', as
   page.selectPoster(event({index:3}));
   assert.equal(page.data.current,3);
   assert.deepEqual(mounted(),[first,second,fourth]);
+  page.onUnload();
+});
+
+test('home reuses mounted posters on tab return and removes withdrawn ones after a fresh response', async () => {
+  let posters = ['/api/public/media/1','/api/public/media/2'];
+  let offline = false;
+  const { page } = harness('home', () => offline ? new Error('offline') : {page:'home',body:{poster_asset_urls:posters}});
+  await page.onLoad();
+  await page.onShow();
+  const first = page.data.posters[0];
+  const second = page.data.posters[1];
+  page.onPosterLoad(event({src:first,version:page.data.posterVersion}));
+  page.selectPoster(event({index:1}));
+  const mounted = page.data.mountedPosters;
+
+  page.onHide();
+  await page.onShow();
+  assert.equal(page.data.mountedPosters,mounted);
+  assert.equal(page.data.current,1);
+  offline = true;
+  page.onHide();
+  await page.onShow();
+  assert.equal(page.data.mountedPosters,mounted);
+  assert.equal(page.data.phase,'ready');
+
+  offline = false;
+  posters = [posters[1]];
+  page.onHide();
+  const refreshing = page.onShow();
+  assert.equal(page.data.mountedPosters,mounted);
+  await refreshing;
+  assert.deepEqual(page.data.posters,[second]);
+  assert.deepEqual(Object.keys(page.data.mountedPosters),[second]);
+
+  posters = [];
+  page.onHide();
+  await page.onShow();
+  assert.equal(page.data.phase,'empty');
+  assert.deepEqual(page.data.posters,[]);
   page.onUnload();
 });
 

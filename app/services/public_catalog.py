@@ -7,11 +7,18 @@ from app.core.errors import AppError
 from app.core.ids import parse_id
 from app.repositories import public_catalog as releases
 from app.schemas.content import CONFIG_FIELDS, catalog_image_id, catalog_thumbnail_source, effective_product_body
+from app.schemas.products import GALLERY_BOUNDS, formula_rows, present_product
 from app.services.directory import active_directory
 
-PRODUCT_CARD = ("name", "short_benefit", "thumbnail_asset_id")
-PRODUCT_DETAIL = ("name", "benefit", "ingredients", "highlights", "formula_no", "production_status",
-                  "cover_asset_id", "detail_asset_id", "detail_asset_ids")
+_PRODUCT_CARD = ("name", "thumbnail_asset_id", "product_template")
+_DETAIL_CORE = ("name", "benefit", "product_template", "detail_asset_id", "detail_asset_ids")
+_STANDARD_DETAIL = (*_DETAIL_CORE, "ingredients", "highlights", "formula_no", "formula_codes", "production_status", "cover_asset_id")
+_LEGACY_DETAIL = (*_STANDARD_DETAIL, "registration_no", "dosage_form", "structure", "applicable_scope", "description")
+_TEMPLATE_DETAILS = {
+    "standard": _STANDARD_DETAIL,
+    "medical": (*_DETAIL_CORE, "registration_no", "dosage_form", "structure", "applicable_scope", "detail_cover_asset_id"),
+    "export": (*_DETAIL_CORE, "ingredients", "formula_no", "description", "detail_cover_asset_id"),
+}
 CASE_FIELDS = ("brand_name", "product_name", "highlight", "series", "description", "case_no",
                "category_key", "image_asset_id")
 
@@ -37,7 +44,13 @@ def _project(body: dict, fields: tuple[str, ...] | dict) -> dict:
 
 def _product_card(body: dict) -> dict:
     """Use the independent square when set, or expose a generated-only card thumbnail."""
-    result = _project(body, PRODUCT_CARD)
+    if body.get("product_template") in GALLERY_BOUNDS:
+        result = _project(body, _PRODUCT_CARD)
+        # Specialized editors maintain the active benefit, while an older short caption may be retained privately.
+        if benefit := body.get("benefit"):
+            result["short_benefit"] = benefit
+    else:
+        result = _project(body, (*_PRODUCT_CARD, "short_benefit"))
     if catalog_image_id(body) is None:
         result.pop("thumbnail_asset_url", None)
         if (source := catalog_thumbnail_source(body)) is not None:
@@ -63,6 +76,8 @@ def page_content(db: Session, page: str) -> dict:
         if name is None:
             raise AppError(404, "not_found", "页面不存在")
         body = _slot(db, name) or {}
+        if page == "catalog" and (cover := body.get("cover_asset_url")):
+            body["cover_thumbnail_url"] = f"{cover}/display-thumbnail"
     return {"page": page, "body": body}
 
 
@@ -133,7 +148,14 @@ def _page(rows: list[dict], page: int, size: int) -> dict:
 def _product_matches(keyword: str, body: dict, positions: set[str], nodes: dict[str, dict]) -> bool:
     if not keyword:
         return True
-    names = [body.get(key, "") for key in ("name", "english_name", "formula_no")]
+    template = body.get("product_template")
+    names = [body.get("name", ""), body.get("english_name", "")]
+    if template in GALLERY_BOUNDS:
+        field = "registration_no" if template == "medical" else "formula_no"
+        names.append(body.get(field, ""))
+    else:
+        names.append(body.get("formula_no", ""))
+        names.extend(row["code"] for row in formula_rows(body))
     names.extend(nodes[ident].get("name", "") for pos in positions for ident in _lineage(nodes, pos))
     return any(keyword in str(value).casefold() for value in names)
 
@@ -152,11 +174,28 @@ def list_products(db: Session, board_id: str | None, node_id: str | None, q: str
 
 
 def product_detail(db: Session, item_id: int) -> dict:
-    """Expose the wide cover and ordered long images for a product with an active placement."""
-    entry = releases.products_in_nodes(db, set(active_directory(db)), item_id).get(item_id)
+    """Expose the released template, hero image and ordered gallery for an active product."""
+    nodes = active_directory(db)
+    entry = releases.products_in_nodes(db, set(nodes), item_id).get(item_id)
     if entry is None:
         raise AppError(404, "not_found", "内容不存在")
-    result = _project(effective_product_body(entry[0]), PRODUCT_DETAIL)
+    body, positions = entry
+    stored_template = body.get("product_template")
+    displayed = present_product(effective_product_body(body), positions, nodes)
+    specialized = displayed.get("product_template") in GALLERY_BOUNDS
+    fields = _TEMPLATE_DETAILS.get(stored_template, _LEGACY_DETAIL)
+    if specialized and stored_template is None:
+        fields += ("detail_cover_asset_id",)
+    result = _project(displayed, fields)
+    if specialized:
+        if cover := result.get("detail_cover_asset_url"):
+            result["cover_asset_url"] = cover
+        # Older explicit releases can lack a detail cover. Use their visible square as before.
+        card = _product_card(body)
+        for key in ("catalog_image_url", "catalog_thumbnail_url"):
+            if key in card:
+                result[key] = card[key]
+                result.setdefault("cover_asset_url", card[key])
     legacy = result.get("detail_asset_url")
     gallery = result.setdefault("detail_asset_urls", [legacy] if legacy else [])
     if gallery:
@@ -174,7 +213,10 @@ def list_cases(db: Session, tag: str | None, q: str | None, page: int, page_size
         if keyword and not any(keyword in body.get(key, "").casefold()
                                for key in ("brand_name", "product_name", "highlight", "description")):
             continue
-        rows.append({"id": str(ident), "body": _project(body, CASE_FIELDS)})
+        card = _project(body, CASE_FIELDS)
+        if image := card.get("image_asset_url"):
+            card["image_thumbnail_url"] = f"{image}/display-thumbnail"
+        rows.append({"id": str(ident), "body": card})
     return _page(rows, page, page_size)
 
 

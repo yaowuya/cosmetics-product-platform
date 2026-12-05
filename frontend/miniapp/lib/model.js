@@ -48,8 +48,8 @@ function homeView(body, mediaUrl) {
   return [...new Set(rows(body.poster_asset_urls).map(mediaUrl).filter(Boolean))];
 }
 
-function catalogCover(body, mediaUrl) {
-  const image = mediaUrl(body.cover_asset_url);
+function catalogCover(body, displayImage) {
+  const image = displayImage(body.cover_asset_url, body.cover_thumbnail_url);
   // The page hides duplicate typography while a text-bearing image is available.
   return { image, imageHasText: !!image && body.image_has_text === true,
     top: text(body.slogan_top), bottom: text(body.slogan_bottom) };
@@ -73,10 +73,10 @@ function productCard(item, { mediaUrl, thumbnailUrl, catalogThumbnailUrl }) {
   };
 }
 
-/** Keep the detail cover and up to three original gallery images in published order. */
+/** Keep the detail cover and up to twenty original gallery images in published order. */
 function productView(item, mediaUrl) {
   const body = object(item.body);
-  const gallery = [...new Set(rows(body.detail_asset_urls).map(mediaUrl).filter(Boolean))].slice(0,3);
+  const gallery = [...new Set(rows(body.detail_asset_urls).map(mediaUrl).filter(Boolean))].slice(0, 20);
   const legacy = gallery.length ? '' : mediaUrl(body.detail_asset_url);
   return {
     id: item.id, name: text(body.name,'未命名产品'), short: text(body.short_benefit),

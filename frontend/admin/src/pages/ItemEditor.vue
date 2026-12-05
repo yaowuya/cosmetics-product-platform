@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { ElCascader, ElDialog } from 'element-plus';
 import 'element-plus/es/components/cascader/style/css';
 import 'element-plus/es/components/dialog/style/css';
 import { rows, type Body, type CatalogNode, type Issue, type Item, type Page, text, withQuery } from '../../../shared/contracts.ts';
-import { draftImage, useEditor } from '../editor.ts';
+import { getFormulaCodes, getProductTemplate, type FormulaCode } from '../../../shared/product-presentation.ts';
+import { draftImage, requireSquareImage, useEditor } from '../editor.ts';
 import { h5Path } from '../visitor.ts';
 import { request } from '../session.ts';
 import { useRoute, useRouter } from 'vue-router';
 import History from '../panels/History.vue';
 import Release from '../panels/Release.vue';
-import { basicFields, caseBasicFields, caseDetails, caseExtraFields, caseMedia, detailFields, draftIssueLocations,
-  isDraftFieldRequired, productDetailAssets, productDetailPictureLimit, productMedia, requiredDraftIssues } from './item-fields.ts';
+import { basicFields, caseBasicFields, caseDetails, caseExtraFields, caseMedia, draftIssueLocations,
+  isDraftFieldRequired, productDetailAssets, productDetailFieldsFor, productGallery, productIdentifiers, productMediaFor,
+  productTemplateLabels, requiredDraftIssues } from './item-fields.ts';
 
 const props=defineProps<{id:string;kind?:'product'|'case';history?:boolean;embedded?:boolean}>();
 const emit=defineEmits<{saved:[item:Item];cancel:[]}>();
@@ -37,36 +39,83 @@ const ready=computed(()=>newItem.value||Boolean(item.value));
 const showBasic=computed(()=>!props.embedded||step.value===0);
 const showDetails=computed(()=>!props.embedded||step.value===1);
 const showFinal=computed(()=>!props.embedded||lastStep.value);
+const productTemplate=computed(()=>getProductTemplate(body.value));
+const standardProduct=computed(()=>productTemplate.value==='standard');
+const productDetails=computed(()=>productDetailFieldsFor(productTemplate.value));
+const gallery=computed(()=>productGallery(productTemplate.value));
 const detailImages = computed(() => productDetailAssets(body.value));
-const productImages = computed(() => productMedia.map(asset => ({...asset, url: draftImage(item.value,body.value[asset.key],pending.value)})));
+const productImages = computed(() => productMediaFor(productTemplate.value).map(asset => ({...asset, url: draftImage(item.value,body.value[asset.key],pending.value)})));
 const galleryImages = computed(() => detailImages.value.map((id,index) => ({
-  id, label:`详情竖图 ${index+1}`, url:draftImage(item.value,id,pending.value),
+  id, label:`${gallery.value.label} ${index+1}`, url:draftImage(item.value,id,pending.value),
 })));
+
+// 保留未完成的明细供表单继续编辑。旧单编号到首次编辑时才转换为数组。
+const formulaRows=computed<FormulaCode[]>(()=>Array.isArray(body.value.formula_codes)
+  ? rows(body.value.formula_codes).map(row=>({label:text(row.label),code:text(row.code)}))
+  : [{label:'',code:text(body.value.formula_no)}]);
+const exportFormulaCode=computed(()=>getFormulaCodes(body.value)[0]?.code??'');
+let nextFormulaKey=0;
+const formulaKeys=ref<number[]>([]);
+watch(body,()=>{formulaKeys.value=formulaRows.value.map(()=>++nextFormulaKey);},{immediate:true,flush:'sync'});
 const imagePreview=ref<{url:string;label:string;portrait:boolean}|null>(null);
 const placeProps={multiple:true,checkStrictly:true,emitPath:false};
 const display=computed(()=>text(body.value.name??body.value.product_name, newItem.value?(yes.value?'新增产品':'新增案例'):'未命名草稿'));
 const subtitle=computed(()=>{
-  if(newItem.value)return yes.value?'先填写产品名称、配方编号和生产状态。':'先填写品牌、案例产品和分类。';
+  if(newItem.value)return yes.value?'选择展示模板，填写产品名称。':'先填写品牌、案例产品和分类。';
   const saved=item.value?.draft??item.value?.live;
   if(!saved)return '';
-  return (yes.value?[saved.name,saved.formula_no]:[saved.brand_name,saved.product_name]).map(value=>text(value)).filter(Boolean).join(' · ');
+  return (yes.value?[saved.name,productIdentifiers(saved).codes[0]]:[saved.brand_name,saved.product_name]).map(value=>text(value)).filter(Boolean).join(' · ');
 });
 const previewSource=ref<'draft'|'live'>('draft');
 const activePreview=computed(()=>{
-  if(previewSource.value==='live') return item.value?.live_id?h5Path(withQuery(yes.value?'/products':'/cases/detail',{id:item.value.id})):'';
+  // 公开 H5 只保留产品详情。已发布案例仍可保存并查看私有草稿。
+  if(previewSource.value==='live'&&yes.value) return item.value?.live_id?h5Path(withQuery('/products',{id:item.value.id})):'';
   return item.value?.draft?h5Path(withQuery('/preview',{id:item.value.id,revision:item.value.revision,mode:sidebar.value})):'';
 });
 const itemPath=computed(()=>`/api/admin/items/${props.id}`);
 const errorId = (key:string) => fieldErrors.value[key] ? `editor-error-${key}` : undefined;
-const required = (key:string) => isDraftFieldRequired(draftKind.value,key) || undefined;
+const required = (key:string) => isDraftFieldRequired(draftKind.value,key,productTemplate.value) || undefined;
 function clearFieldError(key:string){delete fieldErrors.value[key];}
 function assign(key:string,event:Event){
-  body.value[key]=(event.currentTarget as HTMLInputElement|HTMLTextAreaElement).value;
+  const value=(event.currentTarget as HTMLInputElement|HTMLTextAreaElement).value;
+  body.value[key]=value;
+  // 外贸的单个编码与通用模板的首条明细共用编号，切换模板时保留其余明细。
+  if(key==='formula_no'&&Array.isArray(body.value.formula_codes)){
+    const [first,...rest]=formulaRows.value;
+    body.value.formula_codes=[{...first,code:value},...rest];
+    if(!first)formulaKeys.value=[++nextFormulaKey];
+  }
   clearFieldError(key);
+}
+function selectProductTemplate(event:Event){
+  assign('product_template',event);
+  fieldErrors.value={};
+  unmappedIssues.value=[];
+}
+function changeFormula(index:number,key:'label'|'code',event:Event){
+  const value=(event.currentTarget as HTMLInputElement).value;
+  body.value.formula_codes=formulaRows.value.map((row,i)=>i===index?{...row,[key]:value}:row);
+  clearFieldError('formula_codes');
+}
+async function addFormula(){
+  const key=++nextFormulaKey;
+  formulaKeys.value=[...formulaKeys.value,key];
+  body.value.formula_codes=[...formulaRows.value,{label:'',code:''}];
+  await nextTick();
+  stepBody.value?.querySelector<HTMLInputElement>(`[data-formula-code="${key}"]`)?.focus();
+}
+async function removeFormula(index:number){
+  formulaKeys.value=formulaKeys.value.filter((_,i)=>i!==index);
+  body.value.formula_codes=formulaRows.value.filter((_,i)=>i!==index);
+  clearFieldError('formula_codes');
+  await nextTick();
+  const next=formulaKeys.value[Math.min(index,formulaKeys.value.length-1)];
+  stepBody.value?.querySelector<HTMLElement>(next===undefined?'[data-formula-add]':`[data-formula-code="${next}"]`)?.focus();
 }
 function clear(key:string){delete body.value[key];}
 function chooseAsset(event:Event,key:string){
-  return choose(event,id=>{body.value[key]=id;clearFieldError(key);});
+  const verify=key==='thumbnail_asset_id'&&!standardProduct.value?requireSquareImage:undefined;
+  return choose(event,id=>{body.value[key]=id;clearFieldError(key);},verify);
 }
 
 /** Open the existing authorized image URL without changing the draft or leaving the editor. */
@@ -81,8 +130,12 @@ function setDetailImages(images: string[]) {
   clearFieldError('detail_asset_ids');
 }
 function addDetailImage(event: Event) {
-  if (locked.value || detailImages.value.length >= productDetailPictureLimit) return;
+  if (locked.value || detailImages.value.length >= gallery.value.max) return;
   void choose(event, id => setDetailImages([...detailImages.value, id]));
+}
+function replaceDetailImage(event:Event,index:number){
+  if(locked.value||!detailImages.value[index])return;
+  void choose(event,id=>setDetailImages(detailImages.value.map((image,i)=>i===index?id:image)));
 }
 function moveDetailImage(index: number, step: -1 | 1) {
   const next = [...detailImages.value];
@@ -131,7 +184,7 @@ async function goToStep(index:number){
 
 /** Display the API or client validation in place, without replacing any of the editor's values. */
 async function showIssues(issues:readonly Issue[]){
-  const {errors,unmapped,first}=draftIssueLocations(draftKind.value,issues);
+  const {errors,unmapped,first}=draftIssueLocations(draftKind.value,issues,productTemplate.value);
   fieldErrors.value=errors;
   unmappedIssues.value=unmapped;
   if(!first)return;
@@ -139,7 +192,8 @@ async function showIssues(issues:readonly Issue[]){
   else await nextTick();
   const field=stepBody.value?.querySelector<HTMLElement>(`[data-editor-field="${first.field}"]`);
   field?.scrollIntoView({block:'nearest'});
-  const control=field?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled])')??field;
+  const control=field?.querySelector<HTMLElement>('[aria-invalid=true]:not([disabled])')
+    ??field?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled])')??field;
   control?.focus({preventScroll:true});
 }
 
@@ -155,7 +209,12 @@ async function store(){
   }
   fieldErrors.value={};
   unmappedIssues.value=[];
-  const saved=await save(collection.value);
+  const content={...body.value};
+  if(yes.value){
+    content.product_template=productTemplate.value;
+    if(Array.isArray(content.formula_codes))content.formula_codes=getFormulaCodes(content);
+  }
+  const saved=await save(collection.value,content);
   if(!saved){if(saveIssues.value.length)await showIssues(saveIssues.value);return;}
   if(props.embedded){emit('saved',saved);return;}
   if(newItem.value)await router.replace(`/${collection.value}/${saved.id}`);
@@ -198,17 +257,39 @@ onMounted(async()=>{await refresh();await options();});
         <section v-if="yes&&showBasic" class="editor-pane">
           <h2 v-if="!embedded">产品资料</h2>
           <div class="form-grid">
+            <label class="field" data-editor-field="product_template">展示模板
+              <select aria-label="展示模板" :value="productTemplate" :disabled="locked" :aria-invalid="Boolean(errorId('product_template'))||undefined" :aria-describedby="errorId('product_template')" @change="selectProductTemplate">
+                <option v-for="(label,value) in productTemplateLabels" :key="value" :value="value">{{ label }}</option>
+              </select>
+              <small v-if="errorId('product_template')" :id="errorId('product_template')" class="field-error">{{fieldErrors.product_template}}</small>
+            </label>
             <label v-for="f in basicFields" :key="f.key" class="field" :data-editor-field="f.key">{{ f.label }}
               <input :aria-label="f.label" :aria-required="required(f.key)" :aria-invalid="Boolean(errorId(f.key))||undefined" :aria-describedby="errorId(f.key)"
                 :value="text(body[f.key])" :disabled="locked" @input="assign(f.key,$event)">
               <small v-if="errorId(f.key)" :id="errorId(f.key)" class="field-error">{{fieldErrors[f.key]}}</small>
             </label>
-            <label class="field" data-editor-field="production_status">是否生产过
+            <section v-if="standardProduct" class="formula-fields field-wide" data-editor-field="formula_codes" aria-label="配方编号明细" tabindex="-1">
+              <div class="section-head"><h3>配方编号</h3><button v-if="!readonly" type="button" class="btn" data-formula-add :disabled="locked" @click="addFormula">添加配方编号</button></div>
+              <div v-for="(entry,index) in formulaRows" :key="formulaKeys[index]" class="formula-row">
+                <label class="field">配方名称或部位（选填）
+                  <input :value="entry.label" :aria-label="`第 ${index+1} 条配方名称或部位`" :disabled="locked" @input="changeFormula(index,'label',$event)">
+                </label>
+                <label class="field">配方编号
+                  <input :value="entry.code" :aria-label="index===0?'配方编号':`第 ${index+1} 条配方编号`" :data-formula-code="formulaKeys[index]"
+                    :disabled="locked" :aria-required="(!index||Boolean(entry.label))||undefined" :aria-invalid="Boolean(errorId('formula_codes'))||undefined"
+                    :aria-describedby="errorId('formula_codes')" @input="changeFormula(index,'code',$event)">
+                </label>
+                <button v-if="!readonly" type="button" class="btn" :disabled="locked" :aria-label="`移除第 ${index+1} 条配方编号`" @click="removeFormula(index)">移除</button>
+              </div>
+              <p v-if="readonly&&!formulaRows.length" class="muted">未填写</p>
+              <small v-if="errorId('formula_codes')" :id="errorId('formula_codes')" class="field-error">{{fieldErrors.formula_codes}}</small>
+            </section>
+            <label v-if="standardProduct" class="field" data-editor-field="production_status">是否生产过
               <select aria-label="是否生产过" aria-required="true" :aria-invalid="Boolean(errorId('production_status'))||undefined" :aria-describedby="errorId('production_status')"
                 :value="text(body.production_status)" :disabled="locked" @change="assign('production_status',$event)"><option value="">请选择</option><option>已生产</option><option>未生产</option><option>待确认</option></select>
               <small v-if="errorId('production_status')" :id="errorId('production_status')" class="field-error">{{fieldErrors.production_status}}</small>
             </label>
-            <label class="field field-wide" data-editor-field="short_benefit">简短功效
+            <label v-if="standardProduct" class="field field-wide" data-editor-field="short_benefit">简短功效
               <input aria-label="简短功效" aria-required="true" :aria-invalid="Boolean(errorId('short_benefit'))||undefined" :aria-describedby="errorId('short_benefit')"
                 :value="text(body.short_benefit)" :disabled="locked" @input="assign('short_benefit',$event)">
               <small v-if="errorId('short_benefit')" :id="errorId('short_benefit')" class="field-error">{{fieldErrors.short_benefit}}</small>
@@ -216,10 +297,12 @@ onMounted(async()=>{await refresh();await options();});
           </div>
         </section>
         <section v-if="yes&&showDetails" class="editor-pane">
-          <p v-if="embedded" class="pane-intro">这些内容会显示在 H5 产品详情页。</p>
-          <label v-for="f in detailFields" :key="f.key" class="field" :data-editor-field="f.key">{{ f.label }}
-            <textarea :rows="f.rows" :aria-label="f.label" aria-required="true" :aria-invalid="Boolean(errorId(f.key))||undefined" :aria-describedby="errorId(f.key)"
+          <p v-if="embedded" class="pane-intro">这些内容会显示在 H5 产品详情页。<template v-if="!standardProduct">可先保存，发布前请补齐资料。</template></p>
+          <label v-for="f in productDetails" :key="f.key" class="field" :data-editor-field="f.key">{{ f.label }}
+            <textarea v-if="f.rows" :rows="f.rows" :aria-label="f.label" :aria-required="required(f.key)" :aria-invalid="Boolean(errorId(f.key))||undefined" :aria-describedby="errorId(f.key)"
               :value="text(body[f.key])" :disabled="locked" @input="assign(f.key,$event)" />
+            <input v-else :aria-label="f.label" :aria-required="required(f.key)" :aria-invalid="Boolean(errorId(f.key))||undefined" :aria-describedby="errorId(f.key)"
+              :value="f.key==='formula_no'?exportFormulaCode:text(body[f.key])" :disabled="locked" @input="assign(f.key,$event)">
             <small v-if="errorId(f.key)" :id="errorId(f.key)" class="field-error">{{fieldErrors[f.key]}}</small>
           </label>
         </section>
@@ -259,18 +342,18 @@ onMounted(async()=>{await refresh();await options();});
           <h2 v-if="!embedded">图片素材</h2>
           <div v-if="yes" class="product-assets">
             <div class="product-cover-grid">
-              <section v-for="{key,label,hint,url} in productImages" :key="key" class="product-asset" :data-editor-field="key" tabindex="-1">
+              <section v-for="{key,label,hint,stageClass,url} in productImages" :key="key" class="product-asset" :data-editor-field="key" tabindex="-1">
                 <div>
                   <h3>{{ label }}</h3>
                   <small :id="`editor-hint-${key}`">{{ hint }}</small>
                 </div>
-                <button v-if="url" type="button" class="photo-stage photo-preview" :aria-label="`预览${label}`" @click="previewImage(url,label)">
+                <button v-if="url" type="button" class="photo-stage photo-preview" :class="stageClass" :aria-label="`预览${label}`" @click="previewImage(url,label)">
                   <img :src="url" :alt="label">
                   <span class="photo-open">查看大图</span>
                 </button>
-                <div v-else-if="readonly" class="photo-stage photo-empty muted">未上传</div>
+                <div v-else-if="readonly" class="photo-stage photo-empty muted" :class="stageClass">未上传</div>
                 <div v-if="!readonly" class="photo-actions">
-                  <label class="photo-file" :class="url?'btn':'photo-stage photo-empty'">
+                  <label class="photo-file" :class="url?'btn':['photo-stage','photo-empty',stageClass]">
                     <span v-if="!url" class="photo-plus" aria-hidden="true">+</span>
                     <span>{{ url?'更换图片':'上传图片' }}</span>
                     <input type="file" :aria-label="label" accept="image/png,image/jpeg,image/webp" :disabled="locked"
@@ -284,27 +367,30 @@ onMounted(async()=>{await refresh();await options();});
             </div>
             <section class="product-asset" data-editor-field="detail_asset_ids" tabindex="-1" aria-labelledby="editor-detail-images" :aria-describedby="errorId('detail_asset_ids')">
               <div>
-                <h3 id="editor-detail-images">详情竖图</h3>
-                <small id="editor-detail-images-hint">已添加 {{ galleryImages.length }} / {{ productDetailPictureLimit }} 张，按下方顺序展示在详情文字之后。</small>
+                <h3 id="editor-detail-images">{{ gallery.label }}</h3>
+                <small id="editor-detail-images-hint">已添加 {{ galleryImages.length }} / {{ gallery.max }} 张。<template v-if="!standardProduct">发布时至少需要 {{ gallery.min }} 张。</template>图片按下方顺序展示。<template v-if="galleryImages.length>=gallery.max">已达上传上限。</template></small>
               </div>
               <div class="product-gallery-grid">
                 <div v-for="({id,label,url},index) in galleryImages" :key="id" class="product-asset">
                   <button v-if="url" type="button" class="photo-stage photo-preview portrait-stage" :aria-label="`预览${label}`" @click="previewImage(url,label,true)">
-                    <img :src="url" :alt="label">
+                    <img :src="url" :alt="label" loading="lazy" decoding="async">
                     <span class="photo-open">查看大图</span>
                   </button>
                   <div v-else class="photo-stage photo-empty portrait-stage muted">图片暂不可预览</div>
                   <small>第 {{ index+1 }} 张</small>
                   <div v-if="!readonly" class="photo-actions">
+                    <label v-if="!standardProduct" class="btn photo-file">更换
+                      <input type="file" :aria-label="`更换${label}`" accept="image/png,image/jpeg,image/webp" :disabled="locked" @change="replaceDetailImage($event,index)">
+                    </label>
                     <button type="button" class="btn" :disabled="busy||index===0" :aria-label="`上移${label}`" @click="moveDetailImage(index,-1)">上移</button>
                     <button type="button" class="btn" :disabled="busy||index===galleryImages.length-1" :aria-label="`下移${label}`" @click="moveDetailImage(index,1)">下移</button>
                     <button type="button" class="btn" :disabled="busy" :aria-label="`移除${label}`" @click="setDetailImages(detailImages.filter((_,i)=>i!==index))">移除</button>
                   </div>
                 </div>
-                <label v-if="!readonly&&galleryImages.length<productDetailPictureLimit" class="photo-stage photo-empty photo-file portrait-stage">
+                <label v-if="!readonly&&galleryImages.length<gallery.max" class="photo-stage photo-empty photo-file portrait-stage">
                   <span class="photo-plus" aria-hidden="true">+</span>
-                  <span>添加详情竖图</span>
-                  <input type="file" aria-label="添加详情竖图" accept="image/png,image/jpeg,image/webp" :disabled="locked" :aria-required="!galleryImages.length||undefined"
+                  <span>添加{{ gallery.label }}</span>
+                  <input type="file" :aria-label="`添加${gallery.label}`" accept="image/png,image/jpeg,image/webp" :disabled="locked" :aria-required="standardProduct&&galleryImages.length<gallery.min||undefined"
                     :aria-invalid="Boolean(errorId('detail_asset_ids'))||undefined" :aria-describedby="errorId('detail_asset_ids')??'editor-detail-images-hint'" @change="addDetailImage">
                 </label>
               </div>
@@ -338,7 +424,7 @@ onMounted(async()=>{await refresh();await options();});
             <p v-else-if="!placeOptions.length" class="muted">目录未配置，先在「板块与分类」建立展示位置。</p>
             <template v-else>
               <p v-if="embedded" class="pane-intro">选择产品出现的板块或分类，可多选。</p>
-              <el-cascader v-model="places" class="place-cascader" aria-label="展示位置" aria-required="true"
+              <el-cascader v-model="places" class="place-cascader" aria-label="展示位置" :aria-required="required('place_ids')"
                 :aria-invalid="Boolean(errorId('place_ids'))||undefined" :aria-describedby="errorId('place_ids')" :popper-class="embedded?'product-place-popper':undefined"
                 :options="placeOptions" :props="placeProps" clearable :disabled="locked" placeholder="选择展示位置" @change="clearFieldError('place_ids')" />
             </template>
@@ -362,7 +448,7 @@ onMounted(async()=>{await refresh();await options();});
         </div>
       </footer>
     </component>
-    <aside v-if="!embedded" class="preview-panel stack"><div class="section-head"><h2>H5 预览</h2><span v-if="item?.draft" class="pill">保存修订 {{item.revision}}</span></div><div class="seg" aria-label="预览来源"><button type="button" :aria-pressed="previewSource==='draft'" @click="previewSource='draft'">编辑预览</button><button type="button" :aria-pressed="previewSource==='live'" :disabled="!item?.live_id" @click="previewSource='live'">线上版本</button></div><div v-if="yes && previewSource==='draft'" class="seg"><button type="button" :aria-pressed="sidebar==='card'" @click="sidebar='card'">列表卡片</button><button type="button" :aria-pressed="sidebar==='detail'" @click="sidebar='detail'">详情页</button></div><p v-if="dirty" class="muted">未保存修改不会显示在预览里。</p><iframe v-if="activePreview" :key="activePreview" :src="activePreview" :title="previewSource==='live'?'线上 H5':'当前保存草稿的 H5 私有预览'" referrerpolicy="no-referrer"></iframe><p v-else class="empty">保存草稿后可预览 H5。</p></aside>
+    <aside v-if="!embedded" class="preview-panel stack"><div class="section-head"><h2>H5 预览</h2><span v-if="item?.draft" class="pill">保存修订 {{item.revision}}</span></div><div class="seg" aria-label="预览来源"><button type="button" :aria-pressed="previewSource==='draft'" @click="previewSource='draft'">编辑预览</button><button v-if="yes" type="button" :aria-pressed="previewSource==='live'" :disabled="!item?.live_id" @click="previewSource='live'">线上版本</button></div><div v-if="yes && previewSource==='draft'" class="seg"><button type="button" :aria-pressed="sidebar==='card'" @click="sidebar='card'">列表卡片</button><button type="button" :aria-pressed="sidebar==='detail'" @click="sidebar='detail'">详情页</button></div><p v-if="dirty" class="muted">未保存修改不会显示在预览里。</p><iframe v-if="activePreview" :key="activePreview" :src="activePreview" :title="previewSource==='live'?'线上 H5':'当前保存草稿的 H5 私有预览'" referrerpolicy="no-referrer"></iframe><p v-else class="empty">保存草稿后可预览 H5。</p></aside>
   </div>
   <el-dialog v-if="yes" :model-value="Boolean(imagePreview)" :title="imagePreview?`查看${imagePreview.label}`:'图片预览'"
     width="min(760px, calc(100% - 24px))" align-center append-to-body destroy-on-close
@@ -405,6 +491,9 @@ input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true]{b
 .wizard-content .field,.wizard-content .asset-label{font-size:13px}
 .wizard-content .field input,.wizard-content .field select,.wizard-content .field textarea{font-size:14px;line-height:1.5}
 .wizard-content .field textarea{min-height:62px}
+.formula-fields{display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:var(--radius)}
+.formula-fields h3{margin:0;font-size:14px}.formula-fields .section-head{margin:0}
+.formula-row{display:flex;align-items:end;flex-wrap:wrap;gap:8px}.formula-row .field{flex:1 1 155px;min-width:0}
 .wizard-content .media-field small{display:block;margin-top:5px}
 .wizard-content .media-row{min-height:49px;padding:6px;gap:6px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
 .wizard-content .media-row .muted{font-size:12px}
@@ -422,6 +511,8 @@ input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true]{b
 .photo-preview{display:block;padding:0}
 .photo-preview:hover,.photo-file:hover{border-color:var(--blue)}
 .photo-preview img{width:100%;height:100%;object-fit:contain}
+.square-stage{height:auto;aspect-ratio:1}
+.wide-stage{height:auto;aspect-ratio:16/9}
 .portrait-stage{height:220px}
 .portrait-stage img{object-fit:cover;object-position:center top}
 .photo-open{position:absolute;right:8px;bottom:8px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;

@@ -37,12 +37,13 @@ test('public media, cards and controls never fill in missing business contacts',
   assert.deepEqual(caseHeader({filters:[{key:'skin',label:'护肤'},{key:' skin ',label:'重复'},{key:'missing'}]},media).tags,[{key:'skin',label:'护肤'}]);
 });
 
-test('product gallery keeps up to three valid originals in their published order', () => {
-  const images = ['2','1','3','4','9'].map(id => `/api/public/media/${id}`);
-  const item = {id:'1',body:{cover_asset_url:images[4],detail_asset_url:images[4],
-    detail_asset_urls:[images[0],'//else.cn/image',images[1],images[0],images[2],images[3]]}};
-  assert.deepEqual(productView(item,media).gallery,images.slice(0,3).map(media));
-  assert.equal(productView(item,media).image,media(images[4]));
+test('product gallery keeps the first twenty valid originals in their published order', () => {
+  const images = [2, 1, ...Array.from({length:19}, (_, index) => index + 3)].map(id => `/api/public/media/${id}`);
+  const cover = '/api/public/media/90';
+  const item = {id:'1',body:{cover_asset_url:cover,detail_asset_url:cover,
+    detail_asset_urls:[images[0],'//else.cn/image',images[1],images[0],...images.slice(2)]}};
+  assert.deepEqual(productView(item,media).gallery,images.slice(0,20).map(media));
+  assert.equal(productView(item,media).image,media(cover));
 });
 
 test('case categories show the default 精选案例 only once and keep published filters in order', () => {

@@ -6,22 +6,27 @@ from app.core.ids import parse_id
 from app.models import Account
 from app.repositories import history, releases
 from app.repositories.items import get_draft, get_item, release_place_ids
+from app.schemas.products import present_product
 from app.schemas.releases import RestoreRequest
 from app.services.auth import ensure_editor
-from app.services.items import item_view
+from app.services.directory import active_directory
+from app.services.items import item_view, present_staff_item
 
 
 def versions(db: Session, item_id: int, page: int, page_size: int) -> dict:
-    """Return the requested page of snapshots with their original author, body and placements."""
-    if get_item(db, item_id) is None:
+    """Return the requested snapshots and placement-aware legacy fields for editor display."""
+    target = get_item(db, item_id)
+    if target is None:
         raise AppError(404, "item_not_found", "内容不存在")
     total, rows = history.version_page(db, item_id, (page - 1) * page_size, page_size)
+    nodes = active_directory(db) if target.kind == "product" and rows else None
     items = []
     for row in rows:
-        positions = release_place_ids(db, row.id)
+        positions = [str(node) for node in release_place_ids(db, row.id)]
+        body = present_product(row.body, positions, nodes) if nodes is not None else row.body
         items.append({"seq": row.seq, "release_id": str(row.id), "source_revision": str(row.source_revision),
                       "actor_id": str(row.actor_id), "created_at": row.created_at.isoformat() + "Z",
-                      "body": row.body, "place_ids": [str(node) for node in positions]})
+                      "body": body, "place_ids": positions})
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
@@ -48,6 +53,6 @@ def restore(db: Session, item_id: int, seq: int, data: RestoreRequest, actor: Ac
     details = {"source_seq": source.seq, "source_release_id": str(source.id), "revision": str(target.revision)}
     releases.add_item_audit(db, actor.id, target, "restore", details)
     db.flush()
-    view = item_view(db, target)
+    view = present_staff_item(db, item_view(db, target))
     db.commit()
     return view
