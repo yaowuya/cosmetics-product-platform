@@ -13,8 +13,6 @@ const cover=ref<Body>({}), nodes=ref<CatalogNode[]>([]), counts=ref<Record<strin
 const board=ref(''), view=reactive<BoardView>({category:'',fine:'',q:'',left:0,right:0});
 const boards=computed(()=>children(nodes.value,null)), categories=computed(()=>children(nodes.value,board.value));
 const boardName = computed(() => boards.value.find(node => node.id === board.value)?.name);
-// Card density follows the display board even when a product is also listed elsewhere.
-const imageOnly = computed(() => boardName.value === '二类' || boardName.value === '外贸');
 const searchLabel = computed(() => boardName.value === '二类' ? '搜索产品或医疗器械注册证编号' : '搜索产品或配方编号');
 const fineChoices=computed(()=>view.category?children(nodes.value,view.category):[]);
 const left=ref<HTMLElement|null>(null), right=ref<HTMLElement|null>(null);
@@ -114,11 +112,7 @@ onBeforeUnmount(()=>{store();++generation;clearTimeout(debounce);controller?.abo
     <div v-if="view.q.trim()" class="filter-row"><span role="status">{{busy?'搜索中…':`找到 ${total} 款`}}</span><component :is="'button'" class="h5-soft" type="button" @click="search('')">清空</component></div>
     <div v-else class="filter-row"><div class="fine-filters"><component :is="'button'" type="button" :aria-pressed="!view.fine" @click="selectFine('')">全部</component><component :is="'button'" v-for="f in fineChoices" :key="f.id" type="button" :aria-pressed="view.fine===f.id" @click="selectFine(f.id)">{{f.name}}</component></div><span class="category-total">{{counts[view.category||board]??0}} 款</span></div>
     <div v-if="error" class="h5-empty" role="alert">{{error}} <component :is="'button'" class="h5-soft" type="button" @click="list()">重试</component></div>
-    <template v-else><div v-if="entries.length" :class="{'packaging-list': imageOnly}"><ProductView v-for="entry in entries" :key="entry.id" :item="entry" mode="card" :image-only="imageOnly"/></div><p v-if="busy" class="h5-empty" role="status">正在加载产品…</p><div v-else-if="!entries.length" class="h5-empty"><strong>{{view.q?'没有找到相关产品':'该分类暂无展示产品'}}</strong><component :is="'button'" v-if="view.q" type="button" class="h5-soft" @click="search('')">重新查找</component></div><component :is="'button'" v-else-if="entries.length<total" type="button" class="h5-more" @click="list(true)">加载更多</component></template>
+    <template v-else><ProductView v-for="entry in entries" :key="entry.id" :item="entry" mode="card"/><p v-if="busy" class="h5-empty" role="status">正在加载产品…</p><div v-else-if="!entries.length" class="h5-empty"><strong>{{view.q?'没有找到相关产品':'该分类暂无展示产品'}}</strong><component :is="'button'" v-if="view.q" type="button" class="h5-soft" @click="search('')">重新查找</component></div><component :is="'button'" v-else-if="entries.length<total" type="button" class="h5-more" @click="list(true)">加载更多</component></template>
   </section></div></template>
  </main><ShowcaseNav current="catalog"/></div>
 </template>
-
-<style scoped>
-.packaging-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-</style>

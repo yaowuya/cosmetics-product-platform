@@ -88,6 +88,32 @@ test('catalog keeps appended rows and scroll on tab-detail return and board roun
   page.onUnload();
 });
 
+test('medical and export boards retain the square image, product name and supplied short benefit', async t => {
+  const cards = [
+    { board:'51', boardName:'二类', id:'81', template:'medical', name:'示例敷料', short:'示例护理功效', image:'/api/public/media/91' },
+    { board:'52', boardName:'外贸', id:'82', template:'export', name:'示例洁面乳', short:'示例清洁功效', image:'/api/public/media/92' },
+  ];
+  const { page } = harness('catalog', url => {
+    if (url.pathname.endsWith('/pages/catalog')) return {page:'catalog',body:{}};
+    if (url.pathname.endsWith('/catalog')) return {
+      nodes:cards.map(({board,boardName}) => ({id:board,parent_id:null,level:'board',name:boardName})), counts:{'51':1,'52':1},
+    };
+    const card = cards.find(({board}) => board === url.searchParams.get('board_id'));
+    return {...response(1,[card.id]),items:[{id:card.id,body:{
+      product_template:card.template,name:card.name,short_benefit:card.short,catalog_image_url:card.image,
+    }}]};
+  });
+  t.after(() => page.onUnload());
+  await page.onLoad();
+  for (const card of cards) {
+    await page.onBoard(event({id:card.board}));
+    assert.equal(page.data.board,card.board);
+    assert.equal(page.data.items.length,1);
+    const { id,name,short,image } = page.data.items[0];
+    assert.deepEqual({id,name,short,image},{id:card.id,name:card.name,short:card.short,image:`https://published.example.cn${card.image}`});
+  }
+});
+
 test('catalog keeps mounted cards on tab return and removes unpublished results after revalidating', async () => {
   let published = true;
   const { page } = harness('catalog', url => {

@@ -17,26 +17,46 @@ const formulaCodes = [
 const standard = { id: '1', body: { name: '三相双仓抗醇精华', formula_codes: formulaCodes,
   formula_no: 'OLD-1', cover_asset_url: media('21'), detail_asset_urls: [media('22')] } };
 const medical = { id: '2', body: { name: '示例敷料', product_template: 'medical', benefit: '敷料示例功效',
+  short_benefit: '敷料示例功效',
   structure: '示例结构', applicable_scope: '示例范围', registration_no: 'MED-01', dosage_form: '贴片型',
   catalog_image_url: media('30'), detail_asset_urls: gallery.map(media) } };
 const exported = { id: '3', body: { name: '外贸洁面乳', product_template: 'export', benefit: '清洁',
+  short_benefit: '清洁',
   formula_no: 'EX-01', formula_codes: [{ label: '旧通用模板编号', code: 'OLD-1' }, { code: 'OLD-2' }],
   ingredients: '核心成分示例', description: '描述示例', catalog_image_url: media('40'),
   detail_asset_urls: ['41', '42', '43'].map(media) } };
 const legacy = { id: '4', body: { name: '旧外贸产品', product_template: 'export', formula_no: 'EX-OLD',
   cover_asset_url: media('50'), catalog_thumbnail_url: `${media('50')}/catalog-thumbnail`,
   detail_asset_url: media('51') } };
-const medDraft = { ...medical.body, thumbnail_asset_id: '30', detail_asset_ids: gallery };
+const medDraft = { ...medical.body, short_benefit: '旧模板摘要', thumbnail_asset_id: '30', detail_asset_ids: gallery };
 delete medDraft.catalog_image_url;
 delete medDraft.detail_asset_urls;
 const boards = ['护肤', '二类', '外贸'].map((name, index) =>
   ({ id: String(index + 1), parent_id: null, level: 'board', name, sort_order: index }));
+const catalogueNodes = [...boards,
+  { id: '11', parent_id: '2', level: 'category', name: '医用敷料', sort_order: 0 },
+  { id: '12', parent_id: '11', level: 'subcategory', name: '贴片', sort_order: 0 },
+];
 const listing = { '1': [standard, medical], '2': [medical], '3': [exported, legacy] };
 const details = new Map([standard, medical, exported, legacy].map(item => [item.id, item]));
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? {
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
   args: ['--disable-crash-reporter', '--disable-breakpad', '--disable-gpu'],
 } : { channel: 'chrome', headless: true });
+
+async function assertCatalogueCard(card, { name, subtitle, imageUrl }) {
+  await card.waitFor();
+  assert.deepEqual(await card.locator('.product-copy strong').allTextContents(), [name]);
+  if (subtitle) assert.equal(await card.locator('.product-copy p').textContent(), subtitle);
+  else assert.equal(await card.locator('.product-copy p').count(), 0);
+  const image = card.locator('img');
+  assert.equal(await image.getAttribute('src'), imageUrl);
+  await image.evaluate(node => node.decode());
+  const photoBox = await image.boundingBox();
+  const textBox = await card.locator('.product-copy').boundingBox();
+  assert.ok(Math.abs(photoBox.width - photoBox.height) <= 1, '列表图片保持方形');
+  assert.ok(textBox.x > photoBox.x + photoBox.width, '产品文字显示在包装图旁边');
+}
 
 try {
   const page = await browser.newPage({ viewport: { width: 320, height: 760 } });
@@ -53,9 +73,11 @@ try {
     if (origin !== site) return route.abort();
     if (pathname.startsWith('/assets/')) return route.fulfill({ path: fileURLToPath(new URL(pathname.slice(1), bundle)) });
     if (pathname === '/api/public/pages/catalog') return route.fulfill({ json: { page: 'catalog', body: {} } });
-    if (pathname === '/api/public/catalog') return route.fulfill({ json: { nodes: boards, counts: {} } });
+    if (pathname === '/api/public/catalog') return route.fulfill({ json: { nodes: catalogueNodes, counts: {} } });
     if (pathname === '/api/public/products') {
-      const items = listing[searchParams.get('board_id')] || [];
+      const q = searchParams.get('q');
+      const items = (listing[searchParams.get('board_id')] || []).filter(({ body }) =>
+        !q || [body.name, body.registration_no, body.formula_no].some(value => value?.includes(q)));
       return route.fulfill({ json: { items, total: items.length, page: 1, page_size: 20 } });
     }
     if (pathname.startsWith('/api/public/products/')) return route.fulfill({ json: details.get(pathname.split('/').at(-1)) });
@@ -70,10 +92,31 @@ try {
 
   await page.goto(`${site}/catalog`);
   const medCard = page.locator('.product-card[href="/products?id=2"]');
-  assert.match(await medCard.innerText(), /示例敷料/, '交叉归类在护肤板块时仍显示文字');
+  const searchInput = page.locator('.h5-search input');
+  const waitForQuery = q => page.waitForResponse(response => new URL(response.url()).searchParams.get('q') === q);
+  const medicalCardCopy = { name: medical.body.name, subtitle: medical.body.short_benefit, imageUrl: media('30') };
+  await assertCatalogueCard(medCard, medicalCardCopy);
   await page.getByRole('button', { name: '二类', exact: true }).click();
-  assert.equal((await medCard.innerText()).trim(), '', '二类板块目录只显示包装图');
-  assert.equal(await medCard.locator('img').getAttribute('src'), media('30'));
+  await assertCatalogueCard(medCard, medicalCardCopy);
+  const filtered = page.waitForResponse(response => new URL(response.url()).searchParams.get('node_id') === '12');
+  await page.getByRole('button', { name: '贴片', exact: true }).click();
+  await filtered;
+  await assertCatalogueCard(medCard, medicalCardCopy);
+  await Promise.all([waitForQuery('MED-01'), searchInput.fill('MED-01')]);
+  await assertCatalogueCard(medCard, medicalCardCopy);
+  await page.getByRole('button', { name: '外贸', exact: true }).click();
+  const exportCard = page.locator('.product-card[href="/products?id=3"]');
+  const exportCardCopy = {
+    name: exported.body.name, subtitle: exported.body.short_benefit, imageUrl: media('40'),
+  };
+  await assertCatalogueCard(exportCard, exportCardCopy);
+  await assertCatalogueCard(page.locator('.product-card[href="/products?id=4"]'), {
+    name: legacy.body.name, imageUrl: legacy.body.catalog_thumbnail_url,
+  });
+  await Promise.all([waitForQuery('EX-01'), searchInput.fill('EX-01')]);
+  await assertCatalogueCard(exportCard, exportCardCopy);
+  assert.equal(await page.locator('.product-card').count(), 1);
+  await page.getByRole('button', { name: '二类', exact: true }).click();
   await medCard.click();
   await page.getByRole('heading', { name: medical.body.name }).waitFor();
   const labels = () => page.locator('.detail-fields dt').allTextContents();
@@ -120,10 +163,12 @@ try {
   assert.equal(await packaging.getAttribute('src'), legacy.body.catalog_thumbnail_url, '旧外贸条目的详情用既有方形派生图');
   assert.equal(await posters.count(), 1);
 
+  await page.goto(`${site}/preview?id=2&revision=1&mode=card`);
+  await assertCatalogueCard(page.locator('.product-card'), { ...medicalCardCopy, imageUrl: privateMedia('30') });
   await page.goto(`${site}/preview?id=2&revision=1`);
   assert.equal(await packaging.getAttribute('src'), privateMedia('30'));
   assert.deepEqual(await page.locator('.detail-long').evaluateAll(nodes => nodes.map(img => img.getAttribute('src'))), gallery.map(privateMedia));
-  console.log('H5 product layouts, ordered media, per-code copy and private preview passed.');
+  console.log('H5 catalogue cards, search, ordered media, per-code copy and private preview passed.');
 } finally {
   await browser.close();
 }

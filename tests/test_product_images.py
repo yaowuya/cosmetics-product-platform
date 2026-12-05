@@ -227,7 +227,7 @@ def test_explicit_template_keeps_other_templates_text_and_cover_private(monkeypa
     assert set(public) == common | fields
     assert public["cover_asset_url"] == public["catalog_image_url"] == "/api/public/media/4"
     card = public_catalog.list_products(None, None, None, None, 1, 20)["items"][0]["body"]
-    assert "short_benefit" not in card
+    assert card["short_benefit"] == "功效"
     for needle in ("INACTIVE-FORMULA", "ACTIVE-EXPORT" if template == "medical" else "ACTIVE-MEDICAL"):
         assert public_catalog.list_products(None, None, None, needle, 1, 20)["total"] == 0
     active = "ACTIVE-MEDICAL" if template == "medical" else "ACTIVE-EXPORT"

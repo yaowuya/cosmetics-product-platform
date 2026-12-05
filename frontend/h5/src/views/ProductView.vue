@@ -5,12 +5,13 @@ import { getFormulaCodes, getProductTemplate } from '../../../shared/product-pre
 import { copyText, goBack } from '../platform.ts';
 import ProductDetailImage from './ProductDetailImage.vue';
 
-const props = defineProps<{ item: PublicItem; mode: 'card' | 'detail'; preview?: boolean; imageOnly?: boolean }>();
+const props = defineProps<{ item: PublicItem; mode: 'card' | 'detail'; preview?: boolean }>();
 const body = computed(() => props.item.body);
 const display = computed(() => text(body.value.name, '未命名产品'));
 const template = computed(() => getProductTemplate(body.value));
 const squareDetail = computed(() => template.value !== 'standard');
-const packagingCard = computed(() => props.imageOnly || (props.preview && squareDetail.value));
+// Preview uses the saved draft fields before the public API projects the active card caption.
+const cardBenefit = computed(() => text(props.preview && squareDetail.value ? body.value.benefit : body.value.short_benefit).trim());
 const cover = computed(() => text(body.value.cover_asset_url));
 const longImages = computed(() => {
   const urls = body.value.detail_asset_urls;
@@ -95,11 +96,10 @@ function onCardImageError(event: Event) {
 </script>
 <template>
   <component :is="preview ? 'div' : 'a'" v-if="mode === 'card'" class="product-card"
-    :class="{ 'packaging-card': packagingCard }" :href="preview ? undefined : `/products?id=${item.id}`"
-    :aria-label="packagingCard ? `查看${display}详情` : undefined">
+    :href="preview ? undefined : `/products?id=${item.id}`">
     <img v-if="cardPhoto" :key="cardPhoto" class="product-thumb" :src="cardPhoto" alt="" loading="lazy" @error="onCardImageError">
     <span v-else class="product-thumb no-image" aria-hidden="true"></span>
-    <div v-if="!packagingCard" class="product-copy"><strong>{{ display }}</strong><p>{{ text(body.short_benefit) }}</p></div>
+    <div class="product-copy"><strong>{{ display }}</strong><p v-if="cardBenefit">{{ cardBenefit }}</p></div>
   </component>
   <article v-else class="detail-view">
     <header class="detail-header">
@@ -145,8 +145,6 @@ function onCardImageError(event: Event) {
 
 <style scoped>
 img.product-thumb { object-fit: contain; background: #fff; }
-.product-card.packaging-card { display: block; min-height: 0; padding: 0; }
-.packaging-card .product-thumb { display: block; width: 100%; }
 .detail-photo.packaging-photo { aspect-ratio: 1; object-fit: contain; }
 .detail-fields.medical-fields > div { grid-template-columns: 108px minmax(0, 1fr); }
 .detail-fields > .multi-code-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }

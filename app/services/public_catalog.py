@@ -44,8 +44,13 @@ def _project(body: dict, fields: tuple[str, ...] | dict) -> dict:
 
 def _product_card(body: dict) -> dict:
     """Use the independent square when set, or expose a generated-only card thumbnail."""
-    fields = _PRODUCT_CARD if body.get("product_template") in GALLERY_BOUNDS else (*_PRODUCT_CARD, "short_benefit")
-    result = _project(body, fields)
+    if body.get("product_template") in GALLERY_BOUNDS:
+        result = _project(body, _PRODUCT_CARD)
+        # Specialized editors maintain the active benefit, while an older short caption may be retained privately.
+        if benefit := body.get("benefit"):
+            result["short_benefit"] = benefit
+    else:
+        result = _project(body, (*_PRODUCT_CARD, "short_benefit"))
     if catalog_image_id(body) is None:
         result.pop("thumbnail_asset_url", None)
         if (source := catalog_thumbnail_source(body)) is not None:
