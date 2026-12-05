@@ -18,7 +18,7 @@ def test_gallery_draft_is_ordered_bounded_and_displaces_legacy_field():
         "cover_asset_id": "1", "thumbnail_asset_id": "2", "detail_asset_ids": ["5", "3", "4"],
     }
     assert normalize_body("product", None, {**dual, "detail_asset_ids": []})["detail_asset_ids"] == []
-    for value in (None, "", ["1", "2", "3", "4"], [1]):
+    for value in (None, "", [1]):
         with pytest.raises(AppError) as error:
             normalize_body("product", None, {**body, "detail_asset_ids": value})
         assert error.value.status_code == 422
@@ -48,6 +48,10 @@ def test_catalog_uses_only_generated_variant_of_legacy_cover_and_gallery_project
     assert card() == legacy
     del body["thumbnail_asset_id"]
     assert card() == legacy
+    gallery = [str(ident) for ident in range(25, 5, -1)]
+    body["detail_asset_ids"] = gallery
+    assert detail()["detail_asset_urls"] == [f"/api/public/media/{ident}" for ident in gallery]
+    assert detail()["detail_asset_url"] == "/api/public/media/25"
     body["detail_asset_ids"] = []
     assert detail()["detail_asset_urls"] == [] and "detail_asset_url" not in detail()
     del body["detail_asset_ids"]
@@ -88,19 +92,34 @@ def test_publish_review_requires_explicit_nonempty_gallery(monkeypatch):
     assert report["eligible"] and ids == {1, 2, 3, 5}
 
 
-def test_product_templates_require_their_own_fields_and_gallery_counts():
-    """A medical submission can include six ordered images and export must have exactly three."""
+@pytest.mark.parametrize("template", [None, "standard", "medical", "export"])
+def test_product_galleries_accept_twenty_ordered_images_and_reject_twenty_one(template):
+    """Use the same maximum for legacy payloads and each explicit template."""
+    gallery = [str(ident) for ident in range(25, 5, -1)]
+    body = {field: "文本" for field in ("name", "short_benefit", "benefit", "ingredients", "highlights", "formula_no",
+                                       "structure", "applicable_scope", "registration_no", "dosage_form", "description")}
+    body.update(cover_asset_id="1", thumbnail_asset_id="2", production_status="待确认", detail_asset_ids=gallery)
+    if template:
+        body["product_template"] = template
+    normalized = normalize_body("product", None, body)
+    assert normalized["detail_asset_ids"] == gallery
+    assert missing_item_fields("product", normalized, has_placement=True) == []
+
+    overflow = {**body, "detail_asset_ids": gallery + ["26"]}
+    with pytest.raises(AppError) as exc:
+        normalize_body("product", None, overflow)
+    assert exc.value.status_code == 422
+    assert missing_item_fields("product", overflow, has_placement=True) == ["detail_asset_ids"]
+
+
+def test_product_templates_keep_their_minimum_gallery_counts():
+    """Publish one medical image or at least three export images."""
     gallery = ["6", "5", "4", "3", "2", "1"]
     medical = {"product_template": "medical", "name": "示例", "benefit": "功效", "structure": "结构",
                "applicable_scope": "范围", "registration_no": "MED-1", "dosage_form": "敷料",
-               "thumbnail_asset_id": "7", "detail_asset_ids": gallery}
-    assert normalize_body("product", None, medical)["detail_asset_ids"] == gallery
+               "thumbnail_asset_id": "7", "detail_asset_ids": gallery[:1]}
     assert missing_item_fields("product", medical, has_placement=True) == []
     assert missing_item_fields("product", {**medical, "detail_asset_ids": []}, has_placement=True) == ["detail_asset_ids"]
-    for template, images in (("medical", gallery + ["8"]), ("standard", gallery), ("export", gallery)):
-        with pytest.raises(AppError) as exc:
-            normalize_body("product", None, {"product_template": template, "detail_asset_ids": images})
-        assert exc.value.status_code == 422
 
     export = {"product_template": "export", "name": "示例", "benefit": "功效", "ingredients": "成分",
               "formula_no": "EXP-1", "description": "描述", "thumbnail_asset_id": "7", "detail_asset_ids": gallery[:3]}

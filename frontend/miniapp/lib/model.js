@@ -73,10 +73,10 @@ function productCard(item, { mediaUrl, thumbnailUrl, catalogThumbnailUrl }) {
   };
 }
 
-/** Keep the detail cover and up to three original gallery images in published order. */
+/** Keep the detail cover and up to twenty original gallery images in published order. */
 function productView(item, mediaUrl) {
   const body = object(item.body);
-  const gallery = [...new Set(rows(body.detail_asset_urls).map(mediaUrl).filter(Boolean))].slice(0,3);
+  const gallery = [...new Set(rows(body.detail_asset_urls).map(mediaUrl).filter(Boolean))].slice(0, 20);
   const legacy = gallery.length ? '' : mediaUrl(body.detail_asset_url);
   return {
     id: item.id, name: text(body.name,'未命名产品'), short: text(body.short_benefit),

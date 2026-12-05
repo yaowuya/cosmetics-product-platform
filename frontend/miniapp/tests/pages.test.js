@@ -301,17 +301,18 @@ test('product re-reads the current publication and never substitutes the previou
   page.onUnload();
 });
 
-test('product gallery errors affect only the failed original and reset on retry', async () => {
-  const urls = ['67','68','69'].map(number => `/api/public/media/${number}`);
+test('the twentieth gallery original can fail independently and reset on retry', async () => {
+  const urls = Array.from({length:20}, (_, index) => `/api/public/media/${67 + index}`);
   const origin = 'https://published.example.cn';
   const { page } = harness('product', () => ({id,body:{
     cover_asset_url:'/api/public/media/66',detail_asset_urls:urls,
   }}));
   await page.onLoad({id});
   assert.deepEqual(page.data.detail.gallery,urls.map(url => origin + url));
-  const error = event({src:origin + urls[1],version:page.data.galleryVersion});
+  const lastImage = origin + urls[19];
+  const error = event({src:lastImage,version:page.data.galleryVersion});
   page.onLongError(error);
-  assert.deepEqual(page.data.failedGallery,{[origin + urls[1]]:true});
+  assert.deepEqual(page.data.failedGallery,{[lastImage]:true});
   assert.equal(page.data.coverFailed,false);
   await page.onRetry();
   page.onLongError(error);

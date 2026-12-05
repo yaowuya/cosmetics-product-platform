@@ -53,11 +53,10 @@ const packagingMedia=[{key:'thumbnail_asset_id',label:'产品包装图',hint:'�
 export const productMediaFor = (template:ProductTemplate) => template==='standard' ? productMedia : packagingMedia;
 export const caseMedia=[{key:'image_asset_id',label:'案例图片'}];
 
-/** Keep the ordinary gallery limit and use the exact required count for export. */
+/** All products share one gallery capacity. Export keeps its three-image publication minimum. */
 export function productGallery(template:ProductTemplate) {
-  if(template==='medical')return {label:'详情竖图',min:1,max:6};
-  if(template==='export')return {label:'产品海报',min:3,max:3};
-  return {label:'详情竖图',min:1,max:3};
+  const exportProduct=template==='export';
+  return {label:exportProduct?'产品海报':'详情竖图',min:exportProduct?3:1,max:20};
 }
 
 /** Read the saved order, treating an explicitly empty gallery as a removal of the old image. */

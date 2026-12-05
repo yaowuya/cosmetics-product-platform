@@ -93,8 +93,7 @@ def _body_issues(db: Session, item: ContentItem, draft: dict | None, place_ids: 
     reasons = _PUBLICATION_MISSING_REASONS
     if (bounds := GALLERY_BOUNDS.get(draft.get("product_template"))) and item.kind == "product":
         low, high = bounds
-        amount = str(low) if low == high else f"{low}–{high}"
-        reasons = {**reasons, "detail_asset_ids": f"需要上传 {amount} 张详情竖图"}
+        reasons = {**reasons, "detail_asset_ids": f"需要上传 {low}–{high} 张详情竖图"}
     issues = [{"field": field, "reason": reasons.get(field, "发布必填项未设置")} for field in missing]
     if item.kind == "case":
         issues.extend(_case_issues(db, draft))

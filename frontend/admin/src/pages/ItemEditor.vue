@@ -367,12 +367,12 @@ onMounted(async()=>{await refresh();await options();});
             <section class="product-asset" data-editor-field="detail_asset_ids" tabindex="-1" aria-labelledby="editor-detail-images" :aria-describedby="errorId('detail_asset_ids')">
               <div>
                 <h3 id="editor-detail-images">{{ gallery.label }}</h3>
-                <small id="editor-detail-images-hint">已添加 {{ galleryImages.length }} / {{ gallery.max }} 张。{{ gallery.min===gallery.max?`发布时需有 ${gallery.min} 张。`:!standardProduct?`发布时需有 ${gallery.min}–${gallery.max} 张。`:'' }}图片按下方顺序展示。</small>
+                <small id="editor-detail-images-hint">已添加 {{ galleryImages.length }} / {{ gallery.max }} 张。<template v-if="!standardProduct">发布时至少需要 {{ gallery.min }} 张。</template>图片按下方顺序展示。<template v-if="galleryImages.length>=gallery.max">已达上传上限。</template></small>
               </div>
               <div class="product-gallery-grid">
                 <div v-for="({id,label,url},index) in galleryImages" :key="id" class="product-asset">
                   <button v-if="url" type="button" class="photo-stage photo-preview portrait-stage" :aria-label="`预览${label}`" @click="previewImage(url,label,true)">
-                    <img :src="url" :alt="label">
+                    <img :src="url" :alt="label" loading="lazy" decoding="async">
                     <span class="photo-open">查看大图</span>
                   </button>
                   <div v-else class="photo-stage photo-empty portrait-stage muted">图片暂不可预览</div>

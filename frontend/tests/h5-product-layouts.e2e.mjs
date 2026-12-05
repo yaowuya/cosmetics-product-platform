@@ -8,7 +8,7 @@ const site = 'https://showcase.test';
 const bundle = new URL('../h5/dist/build/h5/', import.meta.url);
 const media = id => `/api/public/media/${id}`;
 const privateMedia = id => `/api/admin/media/${id}?item_id=2&revision=1`;
-const gallery = ['31', '32', '33', '34', '35', '36'];
+const gallery = Array.from({ length: 20 }, (_, index) => String(301 + index));
 const formulaCodes = [
   { label: '油相', code: 'DWTH2026073007' }, { label: '水相', code: 'DWTH2026071003' },
   { label: '冻干粉', code: 'DWTH2026071002' }, { label: '微囊', code: 'DEMO-004' },
@@ -127,7 +127,7 @@ try {
   const dimensions = await packaging.boundingBox();
   assert.ok(Math.abs(dimensions.width - dimensions.height) <= 1);
   const posters = page.locator('.detail-long-slot');
-  assert.equal(await posters.count(), 6);
+  assert.equal(await posters.count(), 20);
   for (const [index, poster] of (await posters.all()).entries()) {
     await poster.scrollIntoViewIfNeeded();
     assert.equal(await poster.locator('img').getAttribute('src'), media(gallery[index]));
@@ -168,7 +168,7 @@ try {
   await page.goto(`${site}/preview?id=2&revision=1`);
   assert.equal(await packaging.getAttribute('src'), privateMedia('30'));
   assert.deepEqual(await page.locator('.detail-long').evaluateAll(nodes => nodes.map(img => img.getAttribute('src'))), gallery.map(privateMedia));
-  console.log('H5 catalogue cards, search, ordered media, per-code copy and private preview passed.');
+  console.log('H5 catalogue cards, search, the ordered 20-image gallery, per-code copy and private preview passed.');
 } finally {
   await browser.close();
 }

@@ -5,7 +5,8 @@ from collections.abc import Iterable
 
 BOARD_TEMPLATES = {"二类": "medical", "外贸": "export"}
 PRODUCT_TEMPLATES = frozenset({"standard", *BOARD_TEMPLATES.values()})
-GALLERY_BOUNDS = {"medical": (1, 6), "export": (3, 3)}
+PRODUCT_GALLERY_MAX = 20
+GALLERY_BOUNDS = {"medical": (1, PRODUCT_GALLERY_MAX), "export": (3, PRODUCT_GALLERY_MAX)}
 _LEGACY_LABELED_CODE = re.compile(r"(?:（([^（）\r\n]+)）|\(([^()\r\n]+)\))\s*([A-Za-z0-9][A-Za-z0-9._/-]*)")
 _LEGACY_FIELDS = {
     "medical": {"structure": "ingredients", "applicable_scope": "highlights", "registration_no": "formula_no"},
@@ -14,8 +15,8 @@ _LEGACY_FIELDS = {
 
 
 def gallery_bounds(body: dict) -> tuple[int, int]:
-    """Return the publish-time gallery bounds for a stored, explicitly selected template."""
-    return GALLERY_BOUNDS.get(body.get("product_template"), (1, 3))
+    """Return the gallery limits for the stored template, including legacy products."""
+    return GALLERY_BOUNDS.get(body.get("product_template"), (1, PRODUCT_GALLERY_MAX))
 
 
 def _placement_template(position: str, nodes: dict[str, dict]) -> str | None:

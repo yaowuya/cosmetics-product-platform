@@ -19,7 +19,7 @@ test('产品图片配置独立维护目录方图和有序详情图，兼容旧�
  assert.deepEqual(itemFields.productDetailAssets({detail_asset_ids:[],detail_asset_id:'17'}), []);
 });
 
-test('二类表单使用自己的详情字段、同一张包装方图及六张竖图容量',()=>{
+test('二类表单使用自己的详情字段和目录详情共用的包装方图',()=>{
  const template='medical';
  assert.deepEqual(itemFields.productDetailFieldsFor(template).map(field=>field.key),[
   'benefit','structure','applicable_scope','registration_no','dosage_form',
@@ -35,11 +35,24 @@ test('外贸草稿允许先于发布材料保存，通用可继续使用旧单�
  assert.deepEqual(itemFields.requiredDraftIssues('product',{product_template:'medical',name:'测试二类'},[]),[]);
  assert.deepEqual(itemFields.requiredDraftIssues('product',draft,[]),[]);
  assert.deepEqual(itemFields.requiredDraftIssues('product',{...draft,detail_asset_ids:['2','3','4']},['8']),[]);
- assert.equal(itemFields.requiredDraftIssues('product',{...draft,detail_asset_ids:['2','3','4','5']},['8']).find(issue=>issue.field==='detail_asset_ids')?.reason,'最多保留 3 张产品海报');
+ assert.deepEqual(itemFields.requiredDraftIssues('product',{...draft,detail_asset_ids:['2','3','4','5']},['8']),[]);
  const standard={name:'测试护肤',benefit:'功效',short_benefit:'短功效',ingredients:'成分',highlights:'亮点',production_status:'待确认',cover_asset_id:'1',detail_asset_id:'2'};
  assert.deepEqual(itemFields.requiredDraftIssues('product',{...standard,formula_no:'LEGACY-1'},['8']),[]);
  assert.deepEqual(itemFields.requiredDraftIssues('product',{...standard,formula_codes:[{label:'油相',code:'O-1'},{label:'水相',code:'W-1'}]},['8']),[]);
  assert.equal(itemFields.requiredDraftIssues('product',{...standard,formula_no:'LEGACY-1',formula_codes:[]},['8']).some(issue=>issue.field==='formula_codes'),true);
+});
+
+test('三类产品的详情图库允许 20 张，拦截第 21 张并保留发布最低张数',()=>{
+ const imageIds=Array.from({length:21},(_,i)=>String(i+10));
+ const standard={name:'测试护肤',benefit:'功效',short_benefit:'短功效',ingredients:'成分',highlights:'亮点',production_status:'待确认',cover_asset_id:'1',formula_no:'LEGACY-1'};
+ for (const [template,min,label] of [['standard',1,'详情竖图'],['medical',1,'详情竖图'],['export',3,'产品海报']]) {
+  assert.deepEqual(itemFields.productGallery(template),{label,min,max:20});
+  const draft={...standard,product_template:template,detail_asset_ids:imageIds.slice(0,20)};
+  assert.deepEqual(itemFields.requiredDraftIssues('product',draft,['8']),[]);
+  assert.deepEqual(itemFields.requiredDraftIssues('product',{...draft,detail_asset_ids:imageIds},['8']),[
+   {field:'detail_asset_ids',reason:`最多保留 20 张${label}`},
+  ]);
+ }
 });
 
 test('外贸后台只显示该模板使用的一个配方编码，通用资料仍能读取全部条目',()=>{

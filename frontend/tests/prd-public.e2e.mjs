@@ -205,7 +205,7 @@ export async function runPublic(h) {
     const cover = await imageMetrics(page.locator('.detail-photo'));
     assert.ok(Math.abs(cover.height - cover.width * 9 / 16) <= 2, '详情封面为 16:9');
     const longSlots = await page.locator('.detail-long-slot').all();
-    assert.ok(longSlots.length >= 1 && longSlots.length <= 3, '详情保留一至三张竖图');
+    assert.ok(longSlots.length >= 1 && longSlots.length <= 20, '详情展示一至二十张竖图');
     for (const slot of longSlots) {
       await slot.scrollIntoViewIfNeeded();
       proportional(await imageMetrics(slot.locator('.detail-long')), '详情长图');
