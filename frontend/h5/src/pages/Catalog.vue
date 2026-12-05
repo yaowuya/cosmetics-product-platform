@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, shallowRef } from 'vue';
-import { acceptResponse, CATALOG_KEY, PRODUCT_PAGE_SIZE, children, createCardCodeReader, inputText, prefs, queryFor, refreshVisibleItems, remember, selectBoard, type BoardView } from '../browse.ts';
+import { acceptResponse, CATALOG_KEY, PRODUCT_PAGE_SIZE, children, createCardCodeReader, inputText, onCatalogBoardRequest, peekCatalogBoard, prefs, queryFor, refreshVisibleItems, remember, selectBoard, takeCatalogBoard, type BoardView } from '../browse.ts';
 import { publicGet } from '../public-api.ts';
 import { useOpeningGet } from '../use-published-page.ts';
 import { message, type Catalog, type CatalogNode, type Page, type PublicItem } from '../../../shared/contracts.ts';
@@ -13,6 +13,8 @@ const nodes=ref<CatalogNode[]>([]), counts=ref<Record<string,number>>({});
 const board=ref(''), view=reactive<BoardView>({category:'',fine:'',q:'',left:0,right:0});
 const boards=computed(()=>children(nodes.value,null)), categories=computed(()=>children(nodes.value,board.value));
 const boardName = computed(() => boards.value.find(node => node.id === board.value)?.name);
+// 护肤、冻干目录只展示产品概览，卡片不显示配方编号。
+const hideProductCodes = computed(() => ['护肤', '冻干'].includes(boardName.value ?? ''));
 const searchLabel = computed(() => boardName.value === '二类' ? '搜索产品或医疗器械注册证编号' : '搜索产品或配方编号');
 const fineChoices=computed(()=>view.category?children(nodes.value,view.category):[]);
 const left=ref<HTMLElement|null>(null), right=ref<HTMLElement|null>(null);
@@ -45,17 +47,37 @@ async function list(append=false,restore=false,get=publicGet){
   if(!append){await nextTick();if(right.value&&acceptResponse(run,generation))right.value.scrollTop=offset;}
  }catch(cause){if(run===generation)error.value=message(cause);}finally{if(run===generation)busy.value=false;}
 }
-async function changeBoard(id:string,initial=false){
- if(!initial)store();board.value=id;Object.assign(view,selectBoard(nodes.value,id,history.boards[id]));
+async function changeBoard(id:string,initial=false,keepFilters=true){
+ if(!initial)store();board.value=id;Object.assign(view,selectBoard(nodes.value,id,keepFilters?history.boards[id]:undefined));
+ // 立即保存目标板块的视图；tab 可能在本轮请求结束前被重建，重载时要拿到清除后的筛选。
+ store();
  const l=view.left, pending=list(false,true,initial ? openingGet : publicGet);
  await nextTick();if(left.value&&board.value===id)left.value.scrollTop=l;
  await pending;if(board.value===id)store();
 }
+/** 目录树里已有目标板块时才消费请求并切换；否则留到下一次刷新。 */
+function consumeRequestedBoard():boolean {
+ const name=peekCatalogBoard();
+ if(!name)return false;
+ const target=boards.value.find(node=>node.name===name);
+ if(!target)return false;
+ takeCatalogBoard();
+ void changeBoard(target.id,false,false);
+ return true;
+}
+const offCatalogBoardRequest=onCatalogBoardRequest(()=>{
+ // 目录还在加载时保留请求，由 load/refresh 在拿到目录树后消费。
+ if(!boards.value.length)return;
+ consumeRequestedBoard();
+});
 async function load(){boot.value=true;bootError.value='';try{
  const tree=await openingGet<Catalog>('/api/public/catalog');
  nodes.value=tree?.nodes??[];counts.value=tree?.counts??{};
- const selected=boards.value.find(row=>row.id===history.board)??boards.value[0];boot.value=false;
- if(selected)await changeBoard(selected.id,true);
+ const requested=peekCatalogBoard();
+ const target=requested?boards.value.find(row=>row.name===requested):undefined;
+ if(target)takeCatalogBoard();
+ const selected=target??boards.value.find(row=>row.id===history.board)??boards.value[0];boot.value=false;
+ if(selected)await changeBoard(selected.id,true,!target);
  }catch(cause){bootError.value=message(cause);}finally{boot.value=false;}}
 
 /** Keep the current cards and scroll visible while a cached tab checks published changes. */
@@ -67,9 +89,12 @@ async function refresh(){
   const tree=await publicGet<Catalog>('/api/public/catalog',request.signal);
   if(!tree||!acceptResponse(run,generation))return;
   const availableBoards=children(tree.nodes,null);
-  const id=(availableBoards.find(row=>row.id===board.value)??availableBoards[0])?.id??'';
-  const selection=selectBoard(tree.nodes,id,id===board.value?view:history.boards[id]);
-  const same=id===board.value&&selection.category===view.category&&selection.fine===view.fine;
+  const requested=peekCatalogBoard();
+  const target=requested?availableBoards.find(row=>row.name===requested):undefined;
+  if(target)takeCatalogBoard();
+  const id=target?.id??(availableBoards.find(row=>row.id===board.value)??availableBoards[0])?.id??'';
+  const selection=selectBoard(tree.nodes,id,target?undefined:(id===board.value?view:history.boards[id]));
+  const same=!target&&id===board.value&&selection.category===view.category&&selection.fine===view.fine;
   const pages=same?page.value:1;
   const result=id?await refreshVisibleItems(pages*PRODUCT_PAGE_SIZE,
    (position,size)=>publicGet<Page<PublicItem>>(queryFor(id,selection.fine||selection.category||id,selection.q,position,size),request.signal),
@@ -100,9 +125,12 @@ function searchInput(event: InputEvent | CompositionEvent) {
 }
 onMounted(load);
 onActivated(()=>{
+ // 隐藏期间可能已换板块并挂载了新卡片，每次显示都重建共享编号读取器。
+ cardCodeReader.value.dispose();
+ cardCodeReader.value = createCardCodeReader(readCardCodes);
  if(activated){
-  cardCodeReader.value.dispose();
-  cardCodeReader.value = createCardCodeReader(readCardCodes);
+  // 从首页品类卡进入时直接切换到目标板块，并回到该板块的默认筛选。
+  if(consumeRequestedBoard())return;
   if(left.value)left.value.scrollTop=view.left;
   if(right.value)right.value.scrollTop=view.right;
   void refresh();
@@ -110,7 +138,7 @@ onActivated(()=>{
  activated=true;
 });
 onDeactivated(() => cardCodeReader.value.dispose());
-onBeforeUnmount(()=>{store();++generation;clearTimeout(debounce);controller?.abort();cardCodeReader.value.dispose();});
+onBeforeUnmount(()=>{offCatalogBoardRequest();store();++generation;clearTimeout(debounce);controller?.abort();cardCodeReader.value.dispose();});
 </script>
 <template>
  <div class="mobile-page"><main class="mobile-main catalog-page" aria-label="产品目录">
@@ -127,7 +155,7 @@ onBeforeUnmount(()=>{store();++generation;clearTimeout(debounce);controller?.abo
     <div v-if="view.q.trim()" class="filter-row"><span role="status">{{busy?'搜索中…':`找到 ${total} 款`}}</span><component :is="'button'" class="h5-soft" type="button" @click="search('')">清空</component></div>
     <div v-else class="filter-row"><div class="fine-filters"><component :is="'button'" type="button" :aria-pressed="!view.fine" @click="selectFine('')">全部</component><component :is="'button'" v-for="f in fineChoices" :key="f.id" type="button" :aria-pressed="view.fine===f.id" @click="selectFine(f.id)">{{f.name}}</component></div><span class="category-total">{{counts[view.category||board]??0}} 款</span></div>
     <div v-if="error" class="h5-empty" role="alert">{{error}} <component :is="'button'" class="h5-soft" type="button" @click="list()">重试</component></div>
-    <template v-else><ProductView v-for="entry in entries" :key="entry.id" :item="entry" mode="card" :load-codes="cardCodeReader.load"/><p v-if="busy" class="h5-empty" role="status">正在加载产品…</p><div v-else-if="!entries.length" class="h5-empty"><strong>{{view.q?'没有找到相关产品':'该分类暂无展示产品'}}</strong><component :is="'button'" v-if="view.q" type="button" class="h5-soft" @click="search('')">重新查找</component></div><component :is="'button'" v-else-if="entries.length<total" type="button" class="h5-more" @click="list(true)">加载更多</component></template>
+    <template v-else><ProductView v-for="entry in entries" :key="entry.id" :item="entry" mode="card" :load-codes="cardCodeReader.load" :show-codes="!hideProductCodes"/><p v-if="busy" class="h5-empty" role="status">正在加载产品…</p><div v-else-if="!entries.length" class="h5-empty"><strong>{{view.q?'没有找到相关产品':'该分类暂无展示产品'}}</strong><component :is="'button'" v-if="view.q" type="button" class="h5-soft" @click="search('')">重新查找</component></div><component :is="'button'" v-else-if="entries.length<total" type="button" class="h5-more" @click="list(true)">加载更多</component></template>
   </section></div></template>
  </main><ShowcaseNav current="catalog"/></div>
 </template>

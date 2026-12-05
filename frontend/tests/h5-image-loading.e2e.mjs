@@ -47,7 +47,8 @@ let failPosters = false;
 const api = {
   '/api/public/pages/home': { page: 'home', body: { poster_asset_urls: posterPaths } },
   '/api/public/pages/catalog': { page: 'catalog', body: {} },
-  '/api/public/catalog': { nodes: [{ id: '1', parent_id: null, level: 'board', name: '护肤' }], counts: { 1: 1 } },
+  '/api/public/pages/contact': { page: 'contact', body: { business_contact: { qr_asset_url: media(30) } } },
+  '/api/public/catalog': { nodes: [{ id: '1', parent_id: null, level: 'board', name: '彩妆' }], counts: { 1: 1 } },
   '/api/public/products': { items: [listing], total: 1, page: 1, page_size: 20 },
   '/api/public/products/1': product,
   '/api/admin/items/2/preview': { id: '2', revision: '2', kind: 'case', config_slot: null, place_ids: [], body: {
@@ -289,7 +290,30 @@ try {
   await last.scrollIntoViewIfNeeded();
   await last.locator('.product-code').waitFor();
   assert.ok(requestedDetails.has(lastPath));
-  console.log('H5 poster rotation, catalog cards, original detail images, and private previews passed.');
+  // 联系页只在配置二维码时展示公众号说明，避免无码时出现无法扫描的文案。
+  await page.goto(`${site}/contact`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.contact-service').first().waitFor();
+  assert.deepEqual(await page.locator('.contact-service-label').allTextContents(), ['研发与共创', '品牌与产品', '专家背书']);
+  assert.deepEqual(await page.locator('.contact-service h2').allTextContents(),
+    ['产品想法，变成样品', '梳理品牌，提升颜值', '医科大学团队，医研共创']);
+  const contactPoints = [
+    ['专属配方', '快速打样', '功效检测', '优化迭代'],
+    ['产品规划', '视觉设计', '系列开发', '备案支持'],
+    ['专家站台', '配方研发', '品质把控', '原料定制'],
+  ];
+  for (const [index, card] of (await page.locator('.contact-service').all()).entries()) {
+    assert.deepEqual(await card.locator('.contact-points li').allTextContents(), contactPoints[index]);
+  }
+  assert.equal(await page.locator('.contact-business-copy h3').textContent(), '欢迎咨询');
+  assert.deepEqual(await page.locator('.contact-business-points li').allTextContents(), ['扫码关注公众号', '解锁更多新品资讯']);
+  const contactQr = page.locator('.contact-business-card img');
+  await contactQr.evaluate(image => image.decode());
+  assert.equal(await contactQr.getAttribute('src'), media(30));
+  await page.getByRole('button', { name: '预约配方师沟通', exact: true }).click();
+  const contactDialog = page.getByRole('dialog', { name: '联系商务合作', exact: true });
+  await contactDialog.locator('img.qr-image').waitFor();
+  await contactDialog.getByText('扫码关注公众号，解锁更多新品资讯，欢迎咨询。', { exact: true }).waitFor();
+  console.log('H5 poster rotation, catalog cards, original detail images, private previews, and contact QR copy passed.');
 } finally {
   posterOne.release();
   posterTwo.release();

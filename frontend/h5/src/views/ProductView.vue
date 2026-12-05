@@ -6,7 +6,9 @@ import type { ReadCardCodes } from '../browse.ts';
 import { copyText, goBack } from '../platform.ts';
 import ProductDetailImage from './ProductDetailImage.vue';
 
-const props = defineProps<{ item: PublicItem; mode: 'card' | 'detail'; preview?: boolean; loadCodes?: ReadCardCodes }>();
+const props = withDefaults(defineProps<{ item: PublicItem; mode: 'card' | 'detail'; preview?: boolean; loadCodes?: ReadCardCodes; showCodes?: boolean }>(), {
+  showCodes: true,
+});
 const body = computed(() => props.item.body);
 const display = computed(() => text(body.value.name, '未命名产品'));
 const template = computed(() => getProductTemplate(body.value));
@@ -62,6 +64,8 @@ const fieldOrder = {
 } as const;
 const fields = computed(() => fieldOrder[template.value]);
 const codes = computed(() => getDisplayedProductCodes(body.value));
+// 护肤、冻干目录的卡片不展示编号，也不为编号读取产品详情。
+const codesVisible = computed(() => props.showCodes);
 const card = ref<HTMLElement | null>(null);
 const tabActive = ref(true);
 const cardDetail = shallowRef<{ id: string; load: ReadCardCodes; codes: FormulaCode[] }>();
@@ -101,12 +105,12 @@ function watchCardVisibility(anchor: HTMLElement, visible: () => void): () => vo
   };
 }
 
-/** 卡片可见时才调用目录的共享读取器；换卡时丢弃旧结果，共用的请求由目录负责取消。 */
+/** 卡片可见时才调用目录的共享读取器；隐藏编号的板块不读取详情。 */
 watchEffect(onCleanup => {
   const anchor = card.value;
   const load = props.loadCodes;
   const id = props.item.id;
-  if (!anchor || !load || props.preview || !tabActive.value || codes.value.length || resolvedCodes.value) return;
+  if (!codesVisible.value || !anchor || !load || props.preview || !tabActive.value || codes.value.length || resolvedCodes.value) return;
   let current = true;
   const stop = watchCardVisibility(anchor, () => {
     if (!current) return;
@@ -157,7 +161,7 @@ function onCardImageError(event: Event) {
     <div class="product-copy">
       <strong>{{ display }}</strong>
       <p v-if="cardBenefit">{{ cardBenefit }}</p>
-      <span v-if="cardCodes.length" class="product-code">
+      <span v-if="codesVisible && cardCodes.length" class="product-code">
         <span class="product-code-number">{{ cardCodes[0].code }}</span><span v-if="cardCodes.length > 1"> +{{ cardCodes.length - 1 }}</span>
       </span>
     </div>

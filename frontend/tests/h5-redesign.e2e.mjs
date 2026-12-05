@@ -10,12 +10,17 @@ assert.ok(dir, '需要 prd-lab.py prepare 生成的隔离租户运行目录');
 assert.ok(!mode || mode === '--setup-only', `未知模式 ${mode}`);
 const h = await createHarness('redesign', dir);
 const { base } = h;
-const products = [
+const skincareProducts = [
   { name: '验收舒缓精华', code: 'QA-SK-001', short: '舒缓干燥紧绷，帮助维持肌肤屏障' },
   { name: '验收净澈凝露', code: 'QA-SK-002', short: '温和清洁，保留水润肤感' },
   { name: '验收保湿乳', code: 'QA-SK-003', short: '轻盈保湿，适合日常护理' },
 ];
-let detailProductId;
+const makeupProduct = { name: '验收彩妆精华', code: 'QA-MK-001', short: '轻薄贴肤，呈现自然光泽' };
+const freezeDriedProduct = { name: '验收冻干精华', code: 'QA-FD-001', short: '低温锁鲜，帮助保持活性' };
+const exportProduct = { name: '验收外贸洁面', code: 'QA-EX-001', short: '温和清洁，适合外贸订单' };
+const products = [...skincareProducts, makeupProduct, freezeDriedProduct, exportProduct];
+let detailProductId, makeupProductId;
+const productIds = new Map();
 
 /** 业务板块经「新增板块」表单创建，返回节点 ID。 */
 async function addBoard(page, name) {
@@ -64,18 +69,22 @@ async function ensureAccounts() {
 async function setup() {
   await ensureAccounts();
   const e = h.E, p = h.P;
-  if (!h.boards) {
+  const boardLayout = [
+    ['a', '护肤', '基础'], ['b', '彩妆', '色彩'], ['c', '香氛', '香调'],
+    ['d', '冻干', '冻干粉'], ['e', '二类', '医用敷料'], ['f', '外贸', '外贸分类'],
+  ];
+  const missingBoards = boardLayout.filter(([key]) => !h.boards?.[key]);
+  if (missingBoards.length) {
     await h.open(e, '/admin/directory');
     await button(e, '新增板块').waitFor();
-    const boards = {};
-    for (const [key, board, category] of [['a', '护肤', '基础'], ['b', '彩妆', '色彩'], ['c', '香氛', '香调']]) {
-      boards[key] = await addBoard(e, board);
+    h.boards = h.boards ?? {};
+    for (const [key, board, category] of missingBoards) {
+      h.boards[key] = await addBoard(e, board);
       await addChild(e, board, category);
     }
     await h.save(e);
     await h.publish(p, '/admin/directory');
-    h.write('nodes.json', { boards });
-    h.boards = boards;
+    h.write('nodes.json', { boards: h.boards });
   }
   const home = await published(h.V, '/api/public/pages/home');
   if (!home.body?.poster_asset_urls?.length) {
@@ -94,10 +103,12 @@ async function setup() {
     await h.publish(p, '/admin/pages/business_contact');
   }
   const tree = await published(h.V, '/api/public/catalog');
-  const category = tree.nodes.find(node => node.parent_id === h.boards.a && node.name === '基础');
-  assert.ok(category, '未找到验收板块的基础分类');
   for (const definition of products) {
-    const q = new URLSearchParams({ board_id: h.boards.a, q: definition.code });
+    const boardKey = definition === makeupProduct ? 'b' : definition === freezeDriedProduct ? 'd' : definition === exportProduct ? 'f' : 'a';
+    const categoryName = definition === makeupProduct ? '色彩' : definition === freezeDriedProduct ? '冻干粉' : definition === exportProduct ? '外贸分类' : '基础';
+    const category = tree.nodes.find(node => node.parent_id === h.boards[boardKey] && node.name === categoryName);
+    assert.ok(category, `未找到验收板块的分类：${categoryName}`);
+    const q = new URLSearchParams({ board_id: h.boards[boardKey], q: definition.code });
     const visible = (await published(h.V, `/api/public/products?${q}`)).items.find(item => item.body.name === definition.name);
     let id = visible?.id;
     if (!id) {
@@ -105,9 +116,11 @@ async function setup() {
       id = draft.id;
       await h.publishRow(p, 'products', id);
     }
+    productIds.set(definition.code, id);
     if (definition === products[0]) detailProductId = id;
+    if (definition === makeupProduct) makeupProductId = id;
   }
-  return '账号、目录、3 张海报、联系邮箱和 3 款公开产品已就绪';
+  return '账号、目录、3 张海报、联系邮箱和 6 款公开产品已就绪';
 }
 
 /** 记录某个页面在本次访问中发起的全部接口请求。 */
@@ -131,6 +144,11 @@ async function verify() {
       assert.deepEqual(api.paths, [], '首页不发起任何接口请求');
       assert.deepEqual(await page.locator('main > section').evaluateAll(nodes => nodes.map(node => node.className)),
         ['home-hero', 'home-metrics', 'home-bases', 'home-lines', 'home-brands']);
+      assert.deepEqual(await page.locator('.home-hero h1 span').allTextContents(),
+        ['医研共创 · 妆械联合', '依托医科大学团队领衔']);
+      assert.equal(await page.locator('.home-hero-copy p').textContent(), '——专注超级功效护肤制造');
+      assert.equal(await page.locator('.home-lines h2').textContent(), '四大品类');
+      assert.equal(await page.locator('.home-brands h2').textContent(), '部分合作品牌');
       assert.equal(await page.locator('.home-metric').count(), 4);
       assert.equal(await page.locator('.home-base-card').count(), 4);
       assert.equal(await page.locator('.home-line-card').count(), 4);
@@ -147,19 +165,50 @@ async function verify() {
     const page = h.V;
     const nav = page.getByRole('navigation', { name: '主导航' });
     const cards = page.locator('.home-line-card');
+    await h.open(page, '/');
     assert.equal(await cards.count(), 4);
-    const entries = [...await cards.all(), page.getByRole('link', { name: '全部产线', exact: true })];
-    for (const entry of entries) {
-      await h.open(page, '/');
-      await entry.click();
+    // 第一次从完整页面进入非默认板块，覆盖 load() 消费首页请求；其余覆盖已挂载 tab。
+    for (const [name, board] of [['锁鲜冻干', '冻干'], ['功效护肤', '护肤'], ['医疗器械', '二类'], ['外贸定制', '外贸']]) {
+      await cards.filter({ hasText: name }).click();
       await page.waitForURL(`${base}/catalog`);
-      await page.locator('.board-tabs button').first().waitFor();
-      assert.deepEqual(await page.locator('.board-tabs button').allTextContents(), ['护肤', '彩妆', '香氛']);
+      const active = page.locator('.board-tabs button[aria-pressed="true"]');
+      await active.filter({ hasText: board }).waitFor();
+      assert.equal((await active.textContent()).trim(), board);
+      if (board === '冻干') {
+        await page.locator('.catalog-results .product-card').filter({ hasText: freezeDriedProduct.name }).waitFor();
+      }
+      if (board === '外贸') {
+        // 目录隐藏期间已换到外贸板块；重新显示后编号读取器必须能补齐可见编号。
+        const exportCard = page.locator('.catalog-results .product-card').filter({ hasText: exportProduct.name });
+        await exportCard.waitFor();
+        await exportCard.getByText(exportProduct.code, { exact: true }).waitFor();
+      }
       await nav.getByRole('link', { name: '首页', exact: true }).click();
       await page.locator('.home-hero').waitFor();
       assert.equal(new URL(page.url()).pathname, '/');
     }
-    return '四张产线卡片和「全部产线」依次进入产品目录，底部导航可返回首页';
+
+    // 先在同一板块留下搜索，再从首页进入应回到该板块的完整列表。
+    await cards.filter({ hasText: '功效护肤' }).click();
+    await page.waitForURL(`${base}/catalog`);
+    await page.locator('.catalog-results .product-card').first().waitFor();
+    const search = page.locator('.h5-search input');
+    await search.fill('QA-SK-001');
+    await page.getByRole('status').filter({ hasText: '找到 1 款' }).waitFor();
+    assert.equal(await page.locator('.catalog-results .product-card').count(), 1);
+    await nav.getByRole('link', { name: '首页', exact: true }).click();
+    await page.locator('.home-hero').waitFor();
+    await cards.filter({ hasText: '功效护肤' }).click();
+    await page.waitForURL(`${base}/catalog`);
+    await page.locator('.catalog-results .product-card').nth(skincareProducts.length - 1).waitFor();
+    assert.equal(await page.locator('.catalog-results .product-card').count(), skincareProducts.length, '首页进入板块时清除旧筛选');
+    assert.equal(await search.inputValue(), '');
+
+    await h.open(page, '/');
+    await page.getByRole('link', { name: '全部品类', exact: true }).click();
+    await page.waitForURL(`${base}/catalog`);
+    await page.locator('.board-tabs button').first().waitFor();
+    return '四张品类卡片分别进入护肤、冻干、二类和外贸板块，外贸编号可读，旧筛选被清除，「全部品类」进入产品目录';
   });
 
   await h.runCase('NAV-FOUR', async () => {
@@ -388,32 +437,53 @@ async function verify() {
     const api = watchApi(page);
     try {
       await h.open(page, '/catalog');
+      await page.locator('.board-tabs button').first().waitFor();
+      await page.getByRole('button', { name: '护肤', exact: true }).click();
       const cards = page.locator('.catalog-results .product-card');
       await cards.first().waitFor();
-      const expected = products[0];
-      const card = cards.filter({ hasText: expected.name });
-      await card.getByText(expected.code, { exact: true }).waitFor();
+      // 等卡片可见后的异步编号读取也有机会触发，再断言没有详情请求。
+      await page.waitForTimeout(300);
+      assert.equal(await cards.count(), skincareProducts.length);
+      assert.equal(await page.locator('.catalog-results .product-code').count(), 0, '护肤目录卡片不展示配方编号');
+      const skincareProductIds = skincareProducts.map(item => productIds.get(item.code));
+      assert.equal(api.paths.filter(path => skincareProductIds.some(id => path === `/api/public/products/${id}`)).length, 0,
+        '隐藏编号时不读取产品详情');
       assert.equal(await page.locator('.catalog-cover').count(), 0);
       assert.ok(!api.paths.includes('/api/public/pages/catalog'));
-      assert.ok(api.paths.includes(`/api/public/products/${detailProductId}`), '列表缺少编号时使用现有详情接口');
-      assert.equal(await cards.count(), products.length);
+
+      await page.getByRole('button', { name: '冻干', exact: true }).click();
+      const frozenCard = page.locator('.catalog-results .product-card').filter({ hasText: freezeDriedProduct.name });
+      await frozenCard.waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(await frozenCard.locator('.product-code').count(), 0, '冻干目录卡片不展示配方编号');
+      const freezeDriedId = productIds.get(freezeDriedProduct.code);
+      assert.equal(api.paths.filter(path => path === `/api/public/products/${freezeDriedId}`).length, 0,
+        '冻干目录隐藏编号时不读取详情');
+
+      await page.getByRole('button', { name: '彩妆', exact: true }).click();
+      const makeupCard = cards.filter({ hasText: makeupProduct.name });
+      await makeupCard.getByText(makeupProduct.code, { exact: true }).waitFor();
+      assert.equal(await cards.count(), 1);
+      assert.equal(api.paths.filter(path => path === `/api/public/products/${makeupProductId}`).length, 1,
+        '其他板块仍从现有详情接口补齐编号');
+
       const query = page.locator('.h5-search input');
-      await query.fill(expected.code);
+      await query.fill(makeupProduct.code);
       await page.getByRole('status').filter({ hasText: '找到 1 款' }).waitFor();
       assert.equal(await cards.count(), 1);
-      await card.getByText(expected.code, { exact: true }).waitFor();
-      assert.equal(api.paths.filter(path => path === `/api/public/products/${detailProductId}`).length, 1,
+      await makeupCard.getByText(makeupProduct.code, { exact: true }).waitFor();
+      assert.equal(api.paths.filter(path => path === `/api/public/products/${makeupProductId}`).length, 1,
         '同一次浏览中筛选回已加载的商品不会重复读取详情');
-      await card.click();
-      await page.getByRole('heading', { name: expected.name, exact: true }).waitFor();
+      await makeupCard.click();
+      await page.getByRole('heading', { name: makeupProduct.name, exact: true }).waitFor();
       await button(page, '返回产品目录').click();
       await page.getByRole('status').filter({ hasText: '找到 1 款' }).waitFor();
-      assert.equal(await query.inputValue(), expected.code);
+      assert.equal(await query.inputValue(), makeupProduct.code);
       await button(page, '清空搜索').click();
-      await cards.nth(products.length - 1).waitFor();
+      await cards.first().waitFor();
       assert.equal(await query.inputValue(), '');
       assert.ok(!api.paths.includes('/api/public/pages/catalog'), '目录返回后也不读取封面');
-      return '三款产品显示编号，搜索命中一款，详情返回保留搜索，清空恢复三款，目录不读取封面';
+      return '护肤目录不显示编号且不读取详情；彩妆等板块仍显示编号，搜索和返回状态正常，目录不读取封面';
     } finally { api.stop(); }
   });
 
@@ -423,11 +493,26 @@ async function verify() {
     await page.getByRole('heading', { name: '服务与合作', exact: true }).waitFor();
     assert.equal(await page.locator('.contact-service').count(), 3);
     assert.equal(await button(page, '合作咨询').count(), 0);
-    for (const title of ['配方研发与打样', 'OEM / ODM 生产合作', '品牌与包装支持']) {
+    assert.deepEqual(await page.locator('.contact-service-label').allTextContents(), ['研发与共创', '品牌与产品', '专家背书']);
+    assert.deepEqual(await page.locator('.contact-service h2').allTextContents(),
+      ['产品想法，变成样品', '梳理品牌，提升颜值', '医科大学团队，医研共创']);
+    const cardPoints = [
+      ['专属配方', '快速打样', '功效检测', '优化迭代'],
+      ['产品规划', '视觉设计', '系列开发', '备案支持'],
+      ['专家站台', '配方研发', '品质把控', '原料定制'],
+    ];
+    for (const [index, card] of (await page.locator('.contact-service').all()).entries()) {
+      assert.deepEqual(await card.locator('.contact-points li').allTextContents(), cardPoints[index], '服务卡用小点列出四项能力');
+    }
+    assert.equal(await page.locator('.contact-business-copy h3').textContent(), '商务合作对接');
+    assert.equal(await page.locator('.contact-business-points').count(), 0, '没有二维码时不显示公众号说明');
+    assert.equal((await page.locator('.contact-business-copy p').textContent()).trim(), '欢迎沟通配方方案与样品寄送');
+    for (const [index, title] of ['配方研发与打样', '品牌与包装支持', '专家与品质支持'].entries()) {
       const card = button(page, title);
       await card.click();
       const dialog = page.getByRole('dialog', { name: title, exact: true });
       await dialog.locator('.contact-service-preview').waitFor();
+      assert.deepEqual(await dialog.locator('.contact-service-preview .contact-points li').allTextContents(), cardPoints[index]);
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(await card.evaluate(element => element === document.activeElement), true);

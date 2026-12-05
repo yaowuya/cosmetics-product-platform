@@ -40,13 +40,16 @@ delete medDraft.cover_asset_url;
 delete medDraft.detail_asset_urls;
 const medDraftWithoutCover = { ...medDraft };
 delete medDraftWithoutCover.detail_cover_asset_id;
-const boards = ['护肤', '二类', '外贸'].map((name, index) =>
+const boards = ['彩妆', '二类', '外贸', '护肤', '冻干'].map((name, index) =>
   ({ id: String(index + 1), parent_id: null, level: 'board', name, sort_order: index }));
 const catalogueNodes = [...boards,
   { id: '11', parent_id: '2', level: 'category', name: '医用敷料', sort_order: 0 },
   { id: '12', parent_id: '11', level: 'subcategory', name: '贴片', sort_order: 0 },
 ];
-const listing = { '1': [standard, medical], '2': [medical], '3': [exported, legacy] };
+const standardListing = { id: '1', body: { name: standard.body.name } };
+const listing = {
+  '1': [standard, medical], '2': [medical], '3': [exported, legacy], '4': [standardListing], '5': [standardListing],
+};
 const details = new Map([standard, medical, exported, legacy, olderMedical].map(item => [item.id, item]));
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? {
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
@@ -84,6 +87,7 @@ async function assertDetailCover(image, src, heightPerWidth) {
 try {
   const page = await browser.newPage({ viewport: { width: 320, height: 760 } });
   page.setDefaultTimeout(6000);
+  const detailRequests = [];
   await page.addInitScript(() => {
     window.copied = [];
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async code => {
@@ -103,7 +107,10 @@ try {
         !q || [body.name, body.registration_no, body.formula_no].some(value => value?.includes(q)));
       return route.fulfill({ json: { items, total: items.length, page: 1, page_size: 20 } });
     }
-    if (pathname.startsWith('/api/public/products/')) return route.fulfill({ json: details.get(pathname.split('/').at(-1)) });
+    if (pathname.startsWith('/api/public/products/')) {
+      detailRequests.push(pathname);
+      return route.fulfill({ json: details.get(pathname.split('/').at(-1)) });
+    }
     if (pathname === '/api/admin/items/2/preview') {
       const revision = searchParams.get('revision');
       const hasCover = revision === '1';
@@ -146,6 +153,21 @@ try {
   });
   assert.equal(await exportCard.locator('img').evaluate(image => getComputedStyle(image).objectFit), 'contain');
   await assertCatalogueCardSpacing(exportCard, legacyCard);
+  await page.getByRole('button', { name: '护肤', exact: true }).click();
+  const skincareCard = page.locator('.product-card[href="/products?id=1"]');
+  await skincareCard.waitFor();
+  await page.waitForTimeout(250);
+  assert.equal(await skincareCard.locator('.product-code').count(), 0, '护肤板块卡片不展示配方编号');
+  assert.ok(!detailRequests.includes('/api/public/products/1'), '护肤板块隐藏编号时不读取详情');
+  const frozen = page.waitForResponse(response => new URL(response.url()).searchParams.get('board_id') === '5');
+  await page.getByRole('button', { name: '冻干', exact: true }).click();
+  await frozen;
+  await skincareCard.waitFor();
+  await page.waitForTimeout(250);
+  assert.equal(await skincareCard.locator('.product-code').count(), 0, '冻干板块卡片不展示配方编号');
+  assert.ok(!detailRequests.includes('/api/public/products/1'), '冻干板块隐藏编号时不读取详情');
+  await page.getByRole('button', { name: '外贸', exact: true }).click();
+  await exportCard.waitFor();
   await page.setViewportSize({ width: 430, height: 760 });
   await assertCatalogueCardSpacing(exportCard, legacyCard);
   await page.setViewportSize({ width: 320, height: 760 });

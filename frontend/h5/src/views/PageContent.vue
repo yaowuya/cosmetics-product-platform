@@ -11,15 +11,15 @@ const emptyContact = computed(() => props.preview ? '此草稿没有填写联系
 // 目录封面只由草稿预览渲染，使用预览响应提供的授权原图。
 const catalogCover = computed(() => text(props.body.cover_asset_url));
 const cards = [
-  { title: '配方研发与打样', eyebrow: '研发与共创', headline: '让产品想法成为可用样品',
-    points: '配方定制 · 样品开发 · 应用测试 · 方案优化', tone: 'blue',
+  { title: '配方研发与打样', eyebrow: '研发与共创', headline: '产品想法，变成样品',
+    points: ['专属配方', '快速打样', '功效检测', '优化迭代'], tone: 'blue',
     icon: ['M10 2v6L6 16a4 4 0 0 0 4 6h4a4 4 0 0 0 4-6l-4-8V2', 'M8.5 2h7', 'M7 15h10'] },
-  { title: 'OEM / ODM 生产合作', eyebrow: '生产与交付', headline: '从样品确认到成品交付',
-    points: '包材协同 · 生产灌装 · 成品交付 · 项目跟进', tone: 'mint',
-    icon: ['M12 3 4 7v10l8 4 8-4V7z', 'm4 7 8 4 8-4', 'M12 11v10', 'm9 14 3 2 3-2'] },
-  { title: '品牌与包装支持', eyebrow: '品牌与产品', headline: '形成清晰的系列产品形象',
-    points: '产品规划 · 包装设计 · 系列开发 · 资料协同', tone: 'blue',
+  { title: '品牌与包装支持', eyebrow: '品牌与产品', headline: '梳理品牌，提升颜值',
+    points: ['产品规划', '视觉设计', '系列开发', '备案支持'], tone: 'mint',
     icon: ['m12 2 9 5-9 5L3 7z', 'm3 12 9 5 9-5', 'm3 17 9 5 9-5'] },
+  { title: '专家与品质支持', eyebrow: '专家背书', headline: '医科大学团队，医研共创',
+    points: ['专家站台', '配方研发', '品质把控', '原料定制'], tone: 'blue',
+    icon: ['M12 3 5 6v5c0 4.3 2.9 7.6 7 9 4.1-1.4 7-4.7 7-9V6z', 'm8.7 11.3 2.2 2.2 4.4-4.6'] },
 ] as const;
 const dialog = ref<'contact' | 'card' | null>(null);
 const selectedCard = ref<(typeof cards)[number] | null>(null);
@@ -89,7 +89,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keys));
               <svg viewBox="0 0 24 24" aria-hidden="true"><path v-for="path in card.icon" :key="path" :d="path" /></svg>
             </span>
           </header>
-          <p>{{ card.points }}</p>
+          <ul class="contact-points">
+            <li v-for="point in card.points" :key="point">{{ point }}</li>
+          </ul>
           <component :is="'button'" type="button" class="contact-service-caption" @click="openCard(card, $event)">
             <span>{{ card.title }}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
@@ -106,8 +108,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keys));
             <span>企业微信</span>
           </div>
           <div class="contact-business-copy">
-            <h3>商务合作对接</h3>
-            <p v-if="contact.qr_asset_url">扫码添加企业微信，获取配方方案与样品寄送支持</p>
+            <h3>{{ contact.qr_asset_url ? '欢迎咨询' : '商务合作对接' }}</h3>
+            <ul v-if="contact.qr_asset_url" class="contact-points contact-business-points">
+              <li>扫码关注公众号</li>
+              <li>解锁更多新品资讯</li>
+            </ul>
             <p v-else-if="hasContact">欢迎沟通配方方案与样品寄送</p>
             <p v-else>{{ emptyContact }}</p>
             <component :is="'button'" type="button" class="contact-primary" @click="open('contact', $event)">预约配方师沟通</component>
@@ -124,13 +129,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keys));
         </div>
         <div v-if="selectedCard" class="contact-service-preview" :data-tone="selectedCard.tone">
           <span class="contact-service-label">{{ selectedCard.eyebrow }}</span>
-          <h3>{{ selectedCard.headline }}</h3><p>{{ selectedCard.points }}</p>
+          <h3>{{ selectedCard.headline }}</h3>
+          <ul class="contact-points">
+            <li v-for="point in selectedCard.points" :key="point">{{ point }}</li>
+          </ul>
         </div>
         <template v-else>
           <template v-if="contact.qr_asset_url">
             <img class="qr-image" :src="text(contact.qr_asset_url)" alt="长按保存商务二维码">
             <a class="h5-soft" :href="text(contact.qr_asset_url)" download="contact-code">保存二维码</a>
-            <p>扫码添加企业微信，沟通具体合作需求。</p>
+            <p>扫码关注公众号，解锁更多新品资讯，欢迎咨询。</p>
           </template>
           <p v-if="contact.wechat_id">微信号：{{ text(contact.wechat_id) }} <component :is="'button'" type="button" class="h5-soft" @click="copy(text(contact.wechat_id))">复制</component></p>
           <p v-if="contact.phone">电话：<a :href="phoneHref(text(contact.phone))">{{ text(contact.phone) }}</a></p>

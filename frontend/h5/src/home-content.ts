@@ -34,10 +34,10 @@ export interface HomeBrand {
 
 /** 主视觉：两行标题、副标题和套组图。 */
 export const hero = {
-  titleLines: ['医美术后修复No.1', '电商爆品制造者'],
-  subtitle: '——以医研为根基，我们用数据说话',
+  titleLines: ['医研共创 · 妆械联合', '依托医科大学团队领衔'],
+  subtitle: '——专注超级功效护肤制造',
   image: `${HOME_IMAGE_ROOT}hero-product-set.jpg`,
-  imageAlt: '医美术后修复产品套组与安瓶',
+  imageAlt: '医研共创产品套组与安瓶',
 };
 
 /** 核心实力指标条，4 项等分。 */
@@ -59,7 +59,7 @@ export const bases: HomeBase[] = [
   { name: '肇庆工厂', address: '广东肇庆高新区文德五街2号', image: `${HOME_IMAGE_ROOT}factory-4.jpg` },
 ];
 
-/** 四大研发产线，整卡跳转产品目录。 */
+/** 四大品类，整卡跳转产品目录。 */
 export const productLines: HomeProductLine[] = [
   { name: '功效护肤', board: '护肤', description: '科学精准功效，定制好吸收的护肤配方', href: '/catalog', tone: 'blue' },
   { name: '锁鲜冻干', board: '冻干', description: '超低温冷冻，高活成分稳定在线', href: '/catalog', tone: 'mint' },
@@ -67,7 +67,7 @@ export const productLines: HomeProductLine[] = [
   { name: '外贸定制', board: '外贸', description: '一站式外贸定制，满足全球市场合规要求', href: '/catalog', tone: 'mint' },
 ];
 
-/** 合作品牌方，按设计稿的 3-4-3-4-3-4 排布。 */
+/** 部分合作品牌，按设计稿的 3-4-3-4-3-4 排布。 */
 export const brandRows: HomeBrand[][] = [
   [
     { alt: 'MOUNT MURRAY 杏枝山', image: `${HOME_IMAGE_ROOT}logo-mount-murray.jpg` },

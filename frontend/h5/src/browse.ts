@@ -93,6 +93,33 @@ export function selectBoard(nodes:CatalogNode[], board:string, saved?:Partial<Bo
   return {category,fine,q:typeof saved?.q==='string'?saved.q:'',left:offset(saved?.left),right:offset(saved?.right)};
 }
 
+const CATALOG_BOARD_KEY='showcase/catalog-board';
+let requestedCatalogBoard='';
+const catalogBoardListeners=new Set<(name:string)=>void>();
+/** 首页品类卡片登记目标板块；已挂载的目录立即响应，未挂载时由下次加载消费。 */
+export function requestCatalogBoard(name:string){
+  requestedCatalogBoard=name;
+  // tab 切换失败时可能整页重载；同一标签页内保留一次目标板块。
+  try{sessionStorage.setItem(CATALOG_BOARD_KEY,name);}catch{/* Storage is optional. */}
+  for(const listener of catalogBoardListeners)listener(name);
+}
+/** 目录订阅品类跳转请求，返回取消订阅函数。 */
+export function onCatalogBoardRequest(listener:(name:string)=>void){
+  catalogBoardListeners.add(listener);
+  return ()=>{catalogBoardListeners.delete(listener);};
+}
+/** 先查看目标板块，确认目录树能匹配后再消费。 */
+export function peekCatalogBoard(){
+  try{return sessionStorage.getItem(CATALOG_BOARD_KEY)??requestedCatalogBoard;}catch{return requestedCatalogBoard;}
+}
+/** 只消费一次，避免之后返回目录仍被带到旧目标。 */
+export function takeCatalogBoard(){
+  const name=peekCatalogBoard();
+  requestedCatalogBoard='';
+  try{sessionStorage.removeItem(CATALOG_BOARD_KEY);}catch{/* Storage is optional. */}
+  return name;
+}
+
 export const CATALOG_KEY='showcase/catalog-view';
 /** Persist only browse preferences for this tab, never content, identities or capabilities. */
 export function prefs<T>(key:string,fallback:T):T {

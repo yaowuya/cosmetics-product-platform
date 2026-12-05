@@ -67,10 +67,10 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 /* 5. 首页：静态品牌展示，五个区块按设计稿顺序排列。 */
 .home-page{display:flex;flex-direction:column;gap:var(--space-xl);padding:var(--space-lg) var(--page-margin) var(--space-2xl)}
 .home-hero{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:center;gap:var(--space-xs);padding:var(--space-md);background:var(--surface-container-lowest);border:1px solid var(--outline-variant);border-radius:var(--radius-xl)}
-.home-hero-copy{grid-column:span 7;display:flex;flex-direction:column;gap:var(--space-xs);min-width:0}
+.home-hero-copy{grid-column:span 7;display:flex;flex-direction:column;gap:var(--space-md);min-width:0}
 .home-hero-copy h1{font-size:16px;line-height:1.5;font-weight:600;color:var(--primary)}
 .home-hero-copy h1 span{display:block}
-.home-hero-copy p{font-size:11px;line-height:1.45;color:var(--on-surface-variant);text-wrap:balance}
+.home-hero-copy p{font-size:13px;line-height:1.5;color:var(--on-surface-variant);text-wrap:balance}
 .home-hero-image{grid-column:span 5;width:100%;height:auto}
 .home-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:var(--space-lg) var(--space-xs);background:var(--primary);color:var(--on-primary);border-radius:var(--radius-lg)}
 .home-metric{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-xs);padding:0 var(--space-xs);text-align:center}
@@ -207,7 +207,10 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 .contact-service-label{font-size:11px;font-weight:600;color:var(--secondary)}
 .contact-service h2,.contact-business h2{font-size:20px;line-height:1.4;font-weight:600}
 .contact-service h2{margin-top:var(--space-xs)}
-.contact-service>p{font-size:14px;color:var(--on-surface-variant)}
+.contact-points{display:flex;flex-wrap:wrap;gap:var(--space-xs) var(--space-md);padding:0;margin:0;list-style:none}
+.contact-points li{position:relative;padding-left:10px;font-size:12px;line-height:1.5;letter-spacing:.01em;color:var(--on-surface-variant)}
+/* 小圆点跟随文字颜色，浅色预览卡上也能保持精致可见。 */
+.contact-points li::before{content:'';position:absolute;left:0;top:.62em;width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.55}
 .contact-service-visual{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:var(--radius-md);background:var(--secondary-container);color:var(--on-secondary-container)}
 .contact-service-visual[data-tone=mint]{background:var(--tertiary-container);color:var(--on-tertiary-container)}
 .contact-service-caption{justify-content:space-between;width:100%;padding-top:var(--space-sm);border-top:1px solid var(--outline-variant);font-size:12px;color:var(--on-surface-variant);text-align:left}
@@ -217,6 +220,8 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 .contact-service-preview{padding:var(--space-lg);border-radius:var(--radius-md);background:var(--secondary-container);color:var(--on-secondary-container)}
 .contact-service-preview[data-tone=mint]{background:var(--tertiary-container);color:var(--on-tertiary-container)}
 .contact-service-preview h3{font-size:18px;margin-top:var(--space-xs)}
+.contact-service-preview .contact-points{margin-top:var(--space-sm)}
+.contact-service-preview .contact-points li{color:inherit}
 .contact-business{display:grid;gap:var(--space-md)}
 .contact-business-card{display:flex;align-items:center;gap:var(--space-lg);padding:var(--space-lg);border:1px solid var(--outline-variant);border-radius:var(--radius-xl);background:var(--surface-container-lowest)}
 .contact-qr-placeholder,.contact-qr-image{flex:none;width:112px;aspect-ratio:1;border:1px solid var(--outline-variant);border-radius:var(--radius-md);background:var(--surface-container-low)}

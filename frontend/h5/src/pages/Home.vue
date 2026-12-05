@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { boardIconPaths } from '../../../shared/board-icons.ts';
+import { requestCatalogBoard } from '../browse.ts';
 import { bases, brandRows, hero, metrics, productLines } from '../home-content.ts';
 import { openTab } from '../platform.ts';
 import ShowcaseNav from '../views/ShowcaseNav.vue';
 
-/** 产线卡片和「全部产线」都进产品目录，复用已挂载的 tab。 */
-function openCatalog(event: MouseEvent) {
-  openTab(event, '/catalog');
+/** 品类卡片只登记真实开始的 tab 切换，避免把被节流的点击留到下一次目录激活。 */
+function openCatalog(event: MouseEvent, board?: string) {
+  openTab(event, '/catalog', false, () => { if (board) requestCatalogBoard(board); });
 }
 </script>
 <template>
@@ -41,12 +42,12 @@ function openCatalog(event: MouseEvent) {
         </div>
       </section>
 
-      <section class="home-lines" aria-label="四大研发产线">
+      <section class="home-lines" aria-label="四大品类">
         <header class="home-section-head">
-          <h2>四大研发产线</h2>
-          <a href="/catalog" @click="openCatalog">全部产线</a>
+          <h2>四大品类</h2>
+          <a href="/catalog" @click="openCatalog">全部品类</a>
         </header>
-        <a v-for="line in productLines" :key="line.name" class="home-line-card" :href="line.href" @click="openCatalog">
+        <a v-for="line in productLines" :key="line.name" class="home-line-card" :href="line.href" @click="openCatalog($event, line.board)">
           <span class="home-line-icon" :data-tone="line.tone">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path v-for="(d, index) in boardIconPaths(line.board)" :key="index" :d="d" /></svg>
           </span>
@@ -55,8 +56,8 @@ function openCatalog(event: MouseEvent) {
         </a>
       </section>
 
-      <section class="home-brands" aria-label="合作品牌方">
-        <header class="home-section-head"><h2>合作品牌方</h2></header>
+      <section class="home-brands" aria-label="部分合作品牌">
+        <header class="home-section-head"><h2>部分合作品牌</h2></header>
         <div class="home-brand-wall">
           <div v-for="(row, index) in brandRows" :key="index" class="home-brand-row" :data-count="row.length">
             <span v-for="brand in row" :key="brand.image" class="home-brand-cell">

@@ -18,6 +18,11 @@ test('首页数据覆盖设计稿的五个区块', () => {
   assert.ok(brandRows.flat().every(brand => brand.alt.length > 0));
 });
 
+test('首页主视觉文案与当前品牌定位一致', () => {
+  assert.deepEqual(hero.titleLines, ['医研共创 · 妆械联合', '依托医科大学团队领衔']);
+  assert.equal(hero.subtitle, '——专注超级功效护肤制造');
+});
+
 test('每个素材文件都存在于 static 目录', async () => {
   const root = new URL('../h5/src/static/home/', import.meta.url);
   for (const src of images) await access(new URL(src.slice(HOME_IMAGE_ROOT.length), root));
