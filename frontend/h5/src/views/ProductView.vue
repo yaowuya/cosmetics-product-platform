@@ -17,7 +17,7 @@ const specialTemplate = computed(() => template.value !== 'standard');
 const cardBenefit = computed(() => text(props.preview && specialTemplate.value ? body.value.benefit : body.value.short_benefit).trim());
 const cover = computed(() => text(body.value.cover_asset_url));
 const dedicatedCover = computed(() => text(body.value.detail_cover_asset_url));
-const squareDetailPhoto = computed(() => specialTemplate.value && !dedicatedCover.value);
+const squareDetailPhoto = computed(() => template.value === 'medical' && !dedicatedCover.value);
 const longImages = computed(() => {
   const urls = body.value.detail_asset_urls;
   const originals = Array.isArray(urls) ? urls : [body.value.detail_asset_url];
@@ -47,9 +47,11 @@ const thumbnail = computed(() => {
   return square.value === body.value.catalog_image_url && src === `${square.value}/thumbnail` ? src : '';
 });
 const detailPhoto = computed(() => {
-  if (!specialTemplate.value) return cover.value;
+  // 外贸只在下方展示海报，不请求已保留的旧封面，也不用目录方图补位。
+  if (template.value === 'export') return '';
+  if (template.value === 'standard') return cover.value;
   if (dedicatedCover.value) return dedicatedCover.value;
-  // A typed draft can retain an inactive standard cover. Reuse only its catalog square when the active cover is absent.
+  // 二类缺少独立封面时只复用目录方图，不使用草稿保留的通用封面。
   return props.preview ? text(body.value.thumbnail_asset_url) : text(body.value.catalog_image_url) || generatedSquare.value;
 });
 

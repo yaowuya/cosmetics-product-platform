@@ -114,7 +114,7 @@ def test_product_galleries_accept_twenty_ordered_images_and_reject_twenty_one(te
 
 
 def test_product_templates_keep_their_minimum_gallery_counts():
-    """Publish one medical image or at least three export images."""
+    """Require one medical image or three export images, without requiring an export cover."""
     gallery = ["6", "5", "4", "3", "2", "1"]
     medical = {"product_template": "medical", "name": "示例", "benefit": "功效", "structure": "结构",
                "applicable_scope": "范围", "registration_no": "MED-1", "dosage_form": "敷料",
@@ -123,10 +123,11 @@ def test_product_templates_keep_their_minimum_gallery_counts():
     assert missing_item_fields("product", {**medical, "detail_asset_ids": []}, has_placement=True) == ["detail_asset_ids"]
 
     export = {"product_template": "export", "name": "示例", "benefit": "功效", "ingredients": "成分",
-              "formula_no": "EXP-1", "description": "描述", "thumbnail_asset_id": "7",
-              "detail_cover_asset_id": "8", "detail_asset_ids": gallery[:3]}
+              "formula_no": "EXP-1", "description": "描述", "thumbnail_asset_id": "7", "detail_asset_ids": gallery[:3]}
     assert missing_item_fields("product", normalize_body("product", None, export), has_placement=True) == []
     assert missing_item_fields("product", {**export, "detail_asset_ids": gallery[:2]}, has_placement=True) == ["detail_asset_ids"]
+    del export["thumbnail_asset_id"]
+    assert missing_item_fields("product", export, has_placement=True) == ["thumbnail_asset_id"]
 
 
 def test_publish_check_requires_square_packaging_and_a_separate_detail_cover(monkeypatch, tmp_path):

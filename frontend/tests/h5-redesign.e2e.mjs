@@ -548,6 +548,70 @@ async function verify() {
     return '详情采用设计 token，封面、五项字段、编号复制和两张详情长图正常';
   });
 
+  await h.runCase('EXPORT-GALLERY', async () => {
+    const editor = h.E;
+    const name = '验收无封面外贸产品';
+    await h.open(editor, '/admin/products');
+    await button(editor, '新增产品').click();
+    const form = editor.getByRole('dialog', { name: '新增产品', exact: true });
+    await field(form, '展示模板').selectOption('export');
+    await field(form, '产品名称').fill(name);
+    await button(form, '下一步').click();
+    for (const [label, value] of [['功效', '验收功效'], ['配方编码', `QA-EX-${Date.now().toString(36)}`],
+      ['核心成分', '验收成分'], ['产品描述', '仅用目录方图和下方海报发布']]) {
+      await field(form, label).fill(value);
+    }
+    await button(form, '下一步').click();
+    assert.equal(await field(form, '产品封面图').count(), 0);
+    const square = await h.upload(editor, field(form, '目录方图'), h.files.square);
+    const gallery = [];
+    for (const file of [h.files.poster1, h.files.poster2, h.files.poster3]) {
+      gallery.push((await h.upload(editor, field(form, '添加产品海报'), file)).id);
+    }
+    await form.locator('.place-cascader').click();
+    const choices = editor.locator('.el-cascader-menu');
+    await choices.nth(0).getByText('外贸', { exact: true }).click();
+    await choices.nth(1).locator('.el-cascader-node').filter({ hasText: '外贸分类' }).locator('label.el-checkbox').click();
+    await form.locator('.el-drawer__title').click();
+    const saved = await h.observe(editor, 'POST', '/api/admin/products', () => button(form.locator('footer'), '保存').click(), 201);
+    const { id, draft } = await saved.json();
+    assert.equal(draft.product_template, 'export');
+    assert.equal(draft.thumbnail_asset_id, square.id);
+    assert.deepEqual(draft.detail_asset_ids, gallery);
+    assert.ok(!Object.hasOwn(draft, 'cover_asset_id') && !Object.hasOwn(draft, 'detail_cover_asset_id'));
+    await form.waitFor({ state: 'hidden' });
+
+    const row = editor.locator('.el-table__row').filter({ has: editor.locator(`button[data-item-id="${id}"]`) });
+    await button(row, '查看').click();
+    const viewer = editor.getByRole('dialog', { name: '查看产品', exact: true });
+    await viewer.locator('.viewer-assets figure').first().waitFor();
+    assert.deepEqual(await viewer.locator('.viewer-assets figcaption').allTextContents(), ['目录方图', '产品海报 1', '产品海报 2', '产品海报 3']);
+    await button(viewer.locator('.viewer-footer'), '关闭').click();
+
+    const address = `/admin/products/${id}`;
+    await h.open(editor, address);
+    const preview = editor.frameLocator('iframe[title="当前保存草稿的 H5 私有预览"]');
+    await preview.getByRole('heading', { name, exact: true }).waitFor();
+    assert.equal(await preview.locator('.detail-photo').count(), 0);
+    assert.equal(await preview.locator('.detail-long').count(), gallery.length);
+
+    assert.equal((await h.publish(h.P, address)).id, id);
+    const page = h.V;
+    await h.open(page, `/products?id=${id}`);
+    await page.getByRole('heading', { name, exact: true }).waitFor();
+    assert.equal(await page.locator('.detail-photo').count(), 0);
+    const posters = page.locator('.detail-long-slot');
+    assert.equal(await posters.count(), gallery.length);
+    for (const [index, imageId] of gallery.entries()) {
+      const poster = posters.nth(index);
+      await poster.scrollIntoViewIfNeeded();
+      const img = poster.locator('img');
+      await img.evaluate(node => node.decode());
+      assert.equal(await img.getAttribute('src'), `/api/public/media/${imageId}`);
+    }
+    return '外贸仅传目录方图和三张海报即可保存、预览和发布；查看页无封面栏，公开详情按顺序显示三张海报。';
+  });
+
   await h.runCase('RESPONSIVE', async () => {
     const page = h.V2;
     await page.setViewportSize({ width: 360, height: 620 });

@@ -88,6 +88,11 @@ try {
   const page = await browser.newPage({ viewport: { width: 320, height: 760 } });
   page.setDefaultTimeout(6000);
   const detailRequests = [];
+  const mediaRequests = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === site && url.pathname.startsWith('/api/public/media/')) mediaRequests.push(url.pathname);
+  });
   await page.addInitScript(() => {
     window.copied = [];
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async code => {
@@ -190,6 +195,7 @@ try {
   }
 
   await page.goto(`${site}/products?id=1`);
+  await assertDetailCover(detailCover, standard.body.cover_asset_url, 9 / 16);
   const copyButtons = page.locator('.detail-fields').getByRole('button', { name: /复制/ });
   await copyButtons.first().waitFor();
   assert.equal(await copyButtons.count(), 6);
@@ -205,19 +211,35 @@ try {
   await copyButtons.nth(1).click();
   assert.equal(await page.getByRole('dialog').locator('textarea').inputValue(), 'DWTH2026071003');
 
+  mediaRequests.length = 0;
   await page.goto(`${site}/products?id=3`);
   await page.getByRole('heading', { name: exported.body.name }).waitFor();
   assert.deepEqual(await labels(), ['功效', '配方编码', '核心成分', '产品描述']);
-  await assertDetailCover(detailCover, exported.body.detail_cover_asset_url, 9 / 16);
+  assert.equal(await detailCover.count(), 0, '外贸已有顶部封面也不渲染');
   assert.equal(await page.getByRole('heading', { name: '产品海报' }).count(), 1);
   assert.equal(await posters.count(), 3);
+  for (const [index, src] of exported.body.detail_asset_urls.entries()) {
+    const poster = posters.nth(index);
+    await poster.scrollIntoViewIfNeeded();
+    const image = poster.locator('img');
+    await image.waitFor();
+    assert.equal(await image.getAttribute('src'), src);
+  }
+  assert.ok(!mediaRequests.includes(exported.body.detail_cover_asset_url), '外贸详情不请求旧封面');
   assert.equal(await page.locator('.code-row').count(), 1);
   await page.getByRole('button', { name: /复制/ }).click();
   assert.deepEqual(await page.evaluate(() => window.copied), ['EX-01']);
 
+  mediaRequests.length = 0;
   await page.goto(`${site}/products?id=4`);
-  await assertDetailCover(detailCover, legacy.body.catalog_thumbnail_url, 1);
+  await page.getByRole('heading', { name: legacy.body.name }).waitFor();
+  assert.equal(await detailCover.count(), 0, '旧外贸详情不用目录方图补位');
   assert.equal(await posters.count(), 1);
+  await posters.first().scrollIntoViewIfNeeded();
+  const legacyPoster = posters.first().locator('img');
+  await legacyPoster.waitFor();
+  assert.equal(await legacyPoster.getAttribute('src'), legacy.body.detail_asset_url);
+  assert.ok(!mediaRequests.includes(legacy.body.catalog_thumbnail_url));
   await page.goto(`${site}/products?id=5`);
   await assertDetailCover(detailCover, olderMedical.body.catalog_image_url, 1);
 

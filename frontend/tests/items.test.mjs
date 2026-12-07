@@ -31,15 +31,18 @@ test('二类表单使用自己的详情字段和两处独立图片栏位',()=>{
  assert.deepEqual(itemFields.draftIssueLocations('product',[{field:'body.registration_no',reason:'必填'}],template).first,{field:'registration_no',step:1});
 });
 
-test('二类和外贸的目录方图与封面使用独立栏位，封面错误定位到图片步骤',()=>{
- for (const template of ['medical','export']) {
-  assert.deepEqual(itemFields.productMediaFor(template).map(({key,label})=>[key,label]),[
-   ['thumbnail_asset_id','目录方图'],['detail_cover_asset_id','产品封面图'],
-  ]);
-  assert.deepEqual(itemFields.draftIssueLocations('product',[{field:'body.detail_cover_asset_id',reason:'素材无效'}],template).first,
-   {field:'detail_cover_asset_id',step:2});
- }
+test('二类目录方图与封面使用独立栏位，封面错误定位到图片步骤',()=>{
+ assert.deepEqual(itemFields.productMediaFor('medical').map(({key,label})=>[key,label]),[
+  ['thumbnail_asset_id','目录方图'],['detail_cover_asset_id','产品封面图'],
+ ]);
+ assert.deepEqual(itemFields.draftIssueLocations('product',[{field:'body.detail_cover_asset_id',reason:'素材无效'}],'medical').first,
+  {field:'detail_cover_asset_id',step:2});
  assert.equal(releaseFieldLabel('body.detail_cover_asset_id'),'产品封面图');
+});
+
+test('外贸编辑与查看只配置目录方图，海报仍独立维护',()=>{
+ assert.deepEqual(itemFields.productMediaFor('export').map(({key,label})=>[key,label]),[['thumbnail_asset_id','目录方图']]);
+ assert.deepEqual(itemFields.productGallery('export'),{label:'产品海报',min:3,max:20});
 });
 
 test('外贸草稿允许先于发布材料保存，通用可继续使用旧单编号或数组中的多条编号',()=>{

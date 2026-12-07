@@ -72,7 +72,8 @@ _REQUIRED_ITEM_FIELDS = {
 _REQUIRED_TEMPLATE_FIELDS = {
     "medical": ("name", "benefit", "structure", "applicable_scope", "registration_no", "dosage_form",
                 "thumbnail_asset_id", "detail_cover_asset_id"),
-    "export": ("name", "benefit", "formula_no", "ingredients", "description", "thumbnail_asset_id", "detail_cover_asset_id"),
+    # Export uses a gallery without a required top cover; stored cover references remain compatible.
+    "export": ("name", "benefit", "formula_no", "ingredients", "description", "thumbnail_asset_id"),
 }
 
 
