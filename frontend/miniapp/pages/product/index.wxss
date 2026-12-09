@@ -1,6 +1,6 @@
 .product-detail { padding-bottom:36rpx; }
 .product-cover { position:relative; height:0; padding-top:56.25%; background:#edf2f6; overflow:hidden; }
-.product-cover image,.product-cover-fallback { position:absolute; top:0; left:0; width:100%; height:100%; }
+.product-cover-media,.product-cover-fallback { position:absolute; top:0; left:0; width:100%; height:100%; }
 .product-cover-fallback { display:flex; align-items:center; justify-content:center; color:#58636e; }
 .detail-content { padding:28rpx 32rpx; }
 .detail-name { margin:8rpx 0 24rpx; font-size:48rpx; font-weight:700; line-height:1.23; overflow-wrap:anywhere; }

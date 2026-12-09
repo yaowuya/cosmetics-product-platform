@@ -6,6 +6,30 @@ const root = resolve(__dirname,'..');
 const read = file => readFileSync(resolve(root,file),'utf8');
 const json = file => JSON.parse(read(file));
 
+test('the login page is separate from all four original native tabs', () => {
+  const app = json('app.json');
+  assert.ok(app.pages.includes('pages/login/index'));
+  assert.ok(!app.tabBar.list.some(tab => tab.pagePath === 'pages/login/index'));
+});
+
+test('original pages conceal protected content while checking visitor access and use authorized image components', () => {
+  for (const name of ['home', 'catalog', 'cases', 'case', 'product', 'contact']) {
+    const template = read(`pages/${name}/index.wxml`);
+    assert.ok(/<block wx:if="\{\{visitorLoaded\}\}">/.test(template), `${name}: protected subtree is gated`);
+    assert.ok(/visitorReady[^}]+visitor-concealed/.test(template), `${name}: authorized subtree is concealed during recheck`);
+    assert.doesNotMatch(template, /<image\b[^>]+src="\{\{/, name);
+    assert.equal(json(`pages/${name}/index.json`).usingComponents['access-image'], '/components/access-image/index');
+  }
+});
+
+test('the authorized image component uses supported class selectors for its sizing', () => {
+  const template = read('components/access-image/index.wxml');
+  const styles = read('components/access-image/index.wxss');
+  assert.match(template, /<image\b[^>]*class="access-media-image"/);
+  assert.match(styles, /\.natural\s+\.access-media-image\s*\{[^}]*height:\s*auto/);
+  assert.doesNotMatch(styles, /(?:^|,\s*|\s+)image\s*\{/m);
+});
+
 test('native tabs ship local PNG icons for both selection states', () => {
   const signature = Buffer.from([137,80,78,71,13,10,26,10]);
   for (const { text, iconPath, selectedIconPath } of json('app.json').tabBar.list) {
@@ -22,26 +46,26 @@ test('native tabs ship local PNG icons for both selection states', () => {
 
 test('product details eagerly display the cover and lazily load each original gallery image', () => {
   const template = read('pages/product/index.wxml');
-  const cover = template.match(/<image\b[^>]+src="\{\{detail\.image\}\}"[^>]*>/)?.[0] || '';
-  const longImage = template.match(/<image\b[^>]+src="\{\{item\}\}"[^>]*>/)?.[0] || '';
+  const cover = template.match(/<access-image\b[^>]+source="\{\{detail\.image\}\}"[^>]*>/)?.[0] || '';
+  const longImage = template.match(/<access-image\b[^>]+source="\{\{item\}\}"[^>]*>/)?.[0] || '';
   assert.ok(cover);
-  assert.doesNotMatch(cover,/\blazy-load\b/);
+  assert.doesNotMatch(cover,/\blazy=/);
   assert.match(template,/wx:for="\{\{detail\.gallery\}\}"/);
-  assert.match(longImage,/\blazy-load="\{\{true\}\}"/);
+  assert.match(longImage,/\blazy="\{\{true\}\}"/);
   assert.match(longImage,/\bmode="widthFix"/);
 });
 
 test('catalog renders both directory image variants as white square contain', () => {
   const template = read('pages/catalog/index.wxml');
   for (const source of ['thumbnail','image']) {
-    const binding = `src="{{item.${source}}}"`;
-    const image = template.match(/<image\b[^>]+class="product-thumb"[^>]*>/g)?.find(tag => tag.includes(binding)) || '';
+    const binding = `source="{{item.${source}}}"`;
+    const image = template.match(/<access-image\b[^>]+class="product-thumb"[^>]*>/g)?.find(tag => tag.includes(binding)) || '';
     assert.match(image,/\bmode="aspectFit"/);
   }
-  assert.match(read('pages/catalog/index.wxss'),/image\.product-thumb\s*\{[^}]*background:\s*#fff\b/);
+  assert.match(read('pages/catalog/index.wxss'),/access-image\.product-thumb\s*\{[^}]*background:\s*#fff\b/);
 });
 
-test('project imports as six native pages with four tab entries, without package dependencies', () => {
+test('project imports the original six native content pages and login, without package dependencies', () => {
   const config = json('project.config.example.json');
   assert.equal(config.appid,'touristappid');
   assert.equal(config.compileType,'miniprogram');
@@ -49,7 +73,7 @@ test('project imports as six native pages with four tab entries, without package
   assert.equal(config.setting.urlCheck,true);
   assert.deepEqual(Object.keys(json('package.json').dependencies || {}),[]);
   const app = json('app.json');
-  assert.deepEqual(app.pages.map(route=>route.split('/')[1]),['home','catalog','product','cases','case','contact']);
+  assert.deepEqual(app.pages.map(route=>route.split('/')[1]),['home','catalog','product','cases','case','contact','login']);
   assert.deepEqual(app.tabBar.list.map(item=>item.text),['首页','产品目录','品牌案例','联系我们']);
   assert.deepEqual(app.tabBar.list.map(item=>item.pagePath),[app.pages[0],app.pages[1],app.pages[3],app.pages[5]]);
   for (const route of app.pages) {

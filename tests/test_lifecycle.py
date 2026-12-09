@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 
-def test_cleanup_guard(mysql_engine, monkeypatch):
+def test_cleanup_guard(mysql_engine, monkeypatch, visitor_headers):
     """A retired product is not a deletable draft, and cases never follow its visibility."""
     monkeypatch.setenv("DATABASE_URL", mysql_engine.url.render_as_string(hide_password=False))
     from app.core.security import hash_password
@@ -45,7 +45,8 @@ def test_cleanup_guard(mysql_engine, monkeypatch):
             row = offline["items"][0]
             assert row["id"] == str(ids[0]) and row["summary"]["name"] == "原产品"
             assert row["draft"] is None and row["live"] is None
-            assert editor.get(f"/api/public/products/{ids[0]}").status_code == 404
+            assert editor.get(f"/api/public/products/{ids[0]}").status_code == 401
+            assert editor.get(f"/api/public/products/{ids[0]}", headers=visitor_headers).status_code == 404
             payload["expected_revision"] = gone.json()["revision"]
             assert editor.request("DELETE", product + "/draft", headers=headers,
                                   json={"confirmed": True, "expected_revision": gone.json()["revision"]}).status_code == 409

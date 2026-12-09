@@ -1,9 +1,10 @@
-/** The case stack page reads the current public detail independently of the Tab. */
+/** The case stack page reads the current published detail independently of the Tab. */
+const { guardVisitorPage } = require('../../lib/visitor-access');
 const { pageApi } = require('../../lib/public-api');
 const { caseView } = require('../../lib/model');
 const { createResource, backToTab } = require('../../lib/page-feedback');
 
-Page({
+Page(guardVisitorPage('/pages/case/index', {
   data: { phase: 'loading', detail: null, message: '', imageFailed: false },
 
   onLoad(options = {}) {
@@ -38,4 +39,4 @@ Page({
     this._opening.cancel();
     this.resource.dispose();
   },
-});
+}));

@@ -1,4 +1,5 @@
 /** Published product directory; the Tab instance owns independent in-memory views per board. */
+const { guardVisitorPage } = require('../../lib/visitor-access');
 const { pageApi } = require('../../lib/public-api');
 const { projectCatalog, selectBoard, inputText, catalogCover, productCard } = require('../../lib/model');
 const { createPaging } = require('../../lib/paging');
@@ -14,7 +15,7 @@ function defaultBoardIcon(name) {
   return `/assets/catalog/${BOARD_ICON_FILES.get(name) || 'briefcase'}.png`;
 }
 
-Page({
+Page(guardVisitorPage('/pages/catalog/index', {
   data: {
     configPhase:'loading', configMessage:'', cover:{}, coverFailed:false,
     imageVersion:0, failedThumbnails:{}, broken:{},
@@ -256,4 +257,4 @@ Page({
     this._paging.dispose();
     this._paging = null;
   },
-});
+}));

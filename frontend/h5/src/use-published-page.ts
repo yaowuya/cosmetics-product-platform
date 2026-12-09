@@ -21,10 +21,10 @@ function waitForRetry(signal: AbortSignal) {
 async function readOnOpen<T>(path: string, signal: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await publicGet<T>(path, signal, attempt === 0 ? 'default' : 'reload');
+      return await publicGet<T>(path, signal);
     } catch (cause) {
-      const missing = cause instanceof ApiError && (cause.status === 404 || cause.status === 410);
-      if (signal.aborted || missing || attempt >= MAX_OPENING_RETRIES) throw cause;
+      const terminal = cause instanceof ApiError && [401, 404, 410].includes(cause.status);
+      if (signal.aborted || terminal || attempt >= MAX_OPENING_RETRIES) throw cause;
       await waitForRetry(signal);
       if (signal.aborted) throw cause;
     }

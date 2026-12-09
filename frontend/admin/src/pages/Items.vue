@@ -125,7 +125,7 @@ onMounted(()=>{void load();if(product.value)void loadNodes();});
    <Release v-if="publishTarget" :key="publishTarget.id" ref="directRelease" :item="publishTarget" :title="label(publishTarget)"
      direct @cancel="cancelRelease" @published="onPublished" />
  </el-dialog>
- <section class="panel table-frame"><div class="section-head"><h2>{{product?'产品列表':'案例列表'}}</h2><small>共 {{total}} {{product?'款':'条'}}</small></div>
+ <section class="panel table-frame admin-list-surface"><div class="section-head"><h2>{{product?'产品列表':'案例列表'}}</h2><small>共 {{total}} {{product?'款':'条'}}</small></div>
  <form @submit.prevent="search"><div :class="['list-filters',{'case-list':!product}]"><label class="field">搜索{{product?'产品':'案例'}}<input v-model.trim="filters.q" :placeholder="product?'产品名称或编码':'品牌名或案例产品名'" type="search" @search="search" @change="search"></label>
  <label v-if="product" class="field">展示分类<select v-model="filters.node_id" @change="search"><option value="">全部分类</option><option v-for="node in nodes" :key="node.id" :value="node.id">{{nodePath(nodes,node.id)}}</option></select></label>
  <label class="field">线上状态<select v-model="filters.state" @change="search"><option value="">全部线上状态</option><option value="online">已上线</option><option value="offline">未上线 / 已下架</option><option value="archived">已归档</option></select></label><label class="field">草稿状态<select v-model="filters.has_draft" @change="search"><option value="">不限草稿状态</option><option value="true">有草稿</option><option value="false">无草稿</option></select></label></div>

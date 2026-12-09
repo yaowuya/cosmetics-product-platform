@@ -1,5 +1,5 @@
 {
-  "pages": ["pages/home/index", "pages/catalog/index", "pages/product/index", "pages/cases/index", "pages/case/index", "pages/contact/index"],
+  "pages": ["pages/home/index", "pages/catalog/index", "pages/product/index", "pages/cases/index", "pages/case/index", "pages/contact/index", "pages/login/index"],
   "window": {
     "navigationBarTitleText": "产品展示",
     "navigationBarBackgroundColor": "#ffffff",

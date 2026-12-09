@@ -7,11 +7,16 @@ export async function runCatalog(h){
     h.require(h.boards?.c,'缺少独立企业板块');const writer=await h.catalogPublisher(),v=h.V;
     const key='分类回位-'+Date.now().toString(36),single='单款细分',others='其他细分';
     await h.open(writer,'/admin/directory');await button(writer,'新增板块').waitFor();
+    /** 父级是板块时先选中该板块再用页头「新增分类」；父级是分类时用该分类行的「新增细分类」。 */
     async function node(name,parent){
-      const row=writer.locator('.tree-row').filter({has:writer.getByText(parent,{exact:true})});
-      await button(row,'新增').click();
-      await field(row,`在${parent}下新增`).fill(name);
-      return (await (await h.observe(writer,'POST','/api/admin/directory/nodes',()=>button(row,'添加').click(),201)).json()).id;
+      await writer.locator('.sector-row').first().waitFor();
+      const board=writer.locator('.sector-row').filter({has:writer.getByText(parent,{exact:true})});
+      let title='新建细分类';
+      if(await board.count()){await board.locator('.sector-select').click();await button(writer,'新增分类').click();title='新建分类';}
+      else await button(writer.locator('.category-table tbody tr').filter({has:writer.getByText(parent,{exact:true})}),'新增细分类').click();
+      const drawer=writer.getByRole('dialog',{name:title,exact:true});
+      await field(drawer,'名称').fill(name);
+      return (await (await h.observe(writer,'POST','/api/admin/directory/nodes',()=>button(drawer,'添加到草稿').click(),201)).json()).id;
     }
     const cat=await node(key,'香氛'),fine=await node(single,key),rest=await node(others,key);
     for(let i=0;i<9;i++)await node(key+'-空'+i,'香氛');

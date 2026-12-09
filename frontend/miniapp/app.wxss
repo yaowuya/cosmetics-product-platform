@@ -8,3 +8,6 @@ button::after { border:0; }
 .soft-button { min-height:68rpx; display:inline-flex; align-items:center; justify-content:center; padding:8rpx 24rpx; border-radius:34rpx; color:#29668f; background:#edf6fc; font-size:26rpx; font-weight:600; }
 .placeholder { display:block; background:#edf2f6; }
 .selectable-note { color:#58636e; word-break:break-all; }
+.visitor-concealed { visibility:hidden; pointer-events:none; }
+.visitor-checking { position:fixed; inset:0; z-index:30; background:#fff; }
+.visitor-exit { margin:20rpx 26rpx 0 auto; display:flex; width:fit-content; }

@@ -99,6 +99,15 @@ def test_private_upload_preview(mysql_engine, monkeypatch, tmp_path, product_dra
                 db.execute(text("INSERT INTO release_asset(release_id,asset_id) VALUES (:r,:a)"), {"r": historic, "a": asset})
             assert two.get(location, params={"item_id": item, "seq": 1}).content == png
             assert two.get(location, params={"item_id": item, "seq": 2}).status_code == 404
+            with mysql_engine.begin() as db:
+                db.execute(text("UPDATE content_item SET live_id=:r WHERE id=:i"), {"r": historic, "i": item})
+            live = two.get(route, params={"seq": 1})
+            assert live.status_code == 200 and live.json()["seq"] == 1
+            assert live.json()["media_urls"][asset] == f"/api/admin/media/{asset}?item_id={item}&seq=1"
+            assert two.get(live.json()["media_urls"][asset]).content == png
+            assert two.get(route, params={"seq": 2}).status_code == 409
+            assert two.get(route, params={"seq": 1, **params}).status_code == 422
+            assert manager.get(route, params={"seq": 1}).status_code == 403
 
             cover = one.post(endpoint, headers=upload, files={"file": ("detail-cover.png", png, "image/png")})
             assert cover.status_code == 201
@@ -117,6 +126,7 @@ def test_private_upload_preview(mysql_engine, monkeypatch, tmp_path, product_dra
     finally:
         with mysql_engine.begin() as db:
             if item is not None:
+                db.execute(text("UPDATE content_item SET live_id=NULL WHERE id=:id"), {"id": item})
                 db.execute(text("DELETE FROM release_asset WHERE release_id IN (SELECT id FROM `release` WHERE item_id=:id)"), {"id": item})
                 db.execute(text("DELETE FROM `release` WHERE item_id=:id"), {"id": item})
                 db.execute(text("DELETE FROM content_item WHERE id=:id"), {"id": item})

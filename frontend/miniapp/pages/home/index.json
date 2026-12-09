@@ -1,4 +1,5 @@
 {
+  "usingComponents": { "access-image": "/components/access-image/index" },
   "navigationBarTitleText": "首页",
   "disableScroll": true
 }

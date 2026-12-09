@@ -1,4 +1,5 @@
 /** Published case configuration and paginated results for the native cases Tab. */
+const { guardVisitorPage } = require('../../lib/visitor-access');
 const { pageApi } = require('../../lib/public-api');
 const { caseHeader, caseView, inputText } = require('../../lib/model');
 const { createPaging } = require('../../lib/paging');
@@ -8,7 +9,7 @@ const FALLBACK_HEADER = caseHeader({}, () => '');
 const KEYWORD_LIMIT = 140;
 const KEYWORD_DELAY = 160;
 
-Page({
+Page(guardVisitorPage('/pages/cases/index', {
   data: {
     header: FALLBACK_HEADER, configPhase: 'loading', configMessage: '',
     tag: '', q: '', searchActive: false, items: [], page: 0, total: 0, phase: 'idle', hasMore: false,
@@ -88,6 +89,10 @@ Page({
   },
 
   async onPullDownRefresh() {
+    if (!this.data.visitorReady) {
+      wx.stopPullDownRefresh();
+      return;
+    }
     const pending = this.reload();
     const run = this.configRun;
     try {
@@ -150,4 +155,4 @@ Page({
     this.configRun++;
     this.paging.dispose();
   },
-});
+}));

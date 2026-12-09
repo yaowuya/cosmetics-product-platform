@@ -54,12 +54,13 @@ export function moveWithinParent<T extends {id:string; parent_id?:string|null; s
   return list.map(row=>order.has(row.id)?{...row,sort_order:order.get(row.id)!}:row);
 }
 
-/** Present the correct credential-bound URL for pending uploads or this saved draft. */
+/** Keep pending uploads, the exact draft revision, or the loaded release under editor authority. */
 export function draftImage(item:Item|null, value:unknown, pending:Record<string,string>):string {
   if(typeof value!=='string'||!/^\d+$/.test(value))return '';
   if(pending[value])return pending[value];
   if(item?.draft)return `/api/admin/media/${value}?item_id=${item.id}&revision=${item.revision}`;
-  return item?.live_id ? `/api/public/media/${value}` : '';
+  if (!item || !Number.isInteger(item.live_seq)) return '';
+  return `/api/admin/media/${value}?item_id=${item.id}&seq=${item.live_seq}`;
 }
 
 /** Upload bytes using the current editor identity without publishing them. */

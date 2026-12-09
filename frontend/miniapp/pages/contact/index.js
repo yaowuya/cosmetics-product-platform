@@ -1,4 +1,5 @@
 /** 联系页沿用 H5 的静态服务示例；所有联系动作仅使用当前公开投影。 */
+const { getVisitorAccess, guardVisitorPage } = require('../../lib/visitor-access');
 const { pageApi } = require('../../lib/public-api');
 const { contactView } = require('../../lib/model');
 const { createResource, afterFirstShow, copyValue } = require('../../lib/page-feedback');
@@ -32,10 +33,10 @@ function showFailure(message, error) {
   if (!/cancel/i.test(error && error.errMsg || '')) wx.showToast({ title: message, icon: 'none' });
 }
 
-Page({
+Page(guardVisitorPage('/pages/contact/index', {
   data: {
     phase: 'loading', message: '', services: SERVICES,
-    contact: { qr: '', wechat: '', phone: '', email: '' }, qrFailed: false, canContact: false,
+    contact: { qr: '', wechat: '', phone: '', email: '' }, qrFailed: false, dialogQrFailed: false, canContact: false,
     dialNumber: '', dialog: '', selectedCard: null, fallback: '',
   },
 
@@ -44,6 +45,7 @@ Page({
     const api = pageApi(wx);
     this._opening = api.opening;
     this._copyAttempt = 0;
+    this._qrFiles = {};
     this._resource = createResource({
       load: async () => {
         const contact = contactView(await api.page('contact'), api.mediaUrl);
@@ -51,15 +53,17 @@ Page({
       },
       onReady: contact => {
         const previous = this.data.contact;
-        if (!this.data.qrFailed && Object.keys(contact).every(key => contact[key] === previous[key])) return;
-        this.setData({ contact, qrFailed: false, canContact: true,
+        if (!this.data.qrFailed && !this.data.dialogQrFailed && Object.keys(contact).every(key => contact[key] === previous[key])) return;
+        if (contact.qr !== previous.qr) this._qrFiles = {};
+        this.setData({ contact, qrFailed: false, dialogQrFailed: false, canContact: true,
           dialNumber: dialNumber(contact.phone), fallback: '' });
         this._copyAttempt += 1;
       },
       onEmpty: () => {
+        this._qrFiles = {};
         if (this.data.dialog === 'contact') this.closeDialog();
         if (this.data.canContact || this.data.contact.qr) this.setData({
-          contact: { qr: '', wechat: '', phone: '', email: '' }, qrFailed: false, canContact: false, dialNumber: '',
+          contact: { qr: '', wechat: '', phone: '', email: '' }, qrFailed: false, dialogQrFailed: false, canContact: false, dialNumber: '',
         });
       },
       render: patch => this.setData(patch),
@@ -73,6 +77,7 @@ Page({
   /** 忽略离开页面后可能到达的请求和复制回调。 */
   onUnload() {
     this._opening.cancel();
+    this._qrFiles = {};
     this._copyAttempt += 1;
     this._resource.dispose();
   },
@@ -122,25 +127,47 @@ Page({
     this._copyContact(this.data.contact.email);
   },
 
-  /** 通过系统预览浏览二维码；预览失败不影响其他联系渠道。 */
+  /** Keep each QR component's download only while it matches the published source and session. */
+  onQrReady({ currentTarget, detail: { source, path } }) {
+    if (source !== this.data.contact.qr || !getVisitorAccess(wx).hasFile(path)) return;
+    const placement = currentTarget.dataset.placement === 'dialog' ? 'dialog' : 'inline';
+    if (placement === 'dialog' && this.data.dialog !== 'contact') return;
+    this._qrFiles[placement] = path;
+  },
+
+  /** Prefer the open popup's QR and use only temporary files owned by the current session. */
   previewQr() {
-    const { phase, contact: { qr }, qrFailed } = this.data;
-    if (phase !== 'ready' || !qr || qrFailed) return;
+    const { phase, visitorReady, dialog } = this.data;
+    if (!visitorReady || phase !== 'ready') return;
+    const inline = this._qrFiles.inline;
+    const candidates = dialog === 'contact' ? [this._qrFiles.dialog, inline] : [inline];
+    const access = getVisitorAccess(wx);
+    const file = candidates.find(path => access.hasFile(path));
+    if (!file) return;
     const fail = error => showFailure('二维码预览失败，请稍后重试', error);
-    if (typeof wx.previewImage === 'function') wx.previewImage({ current: qr, urls: [qr], fail });
+    if (typeof wx.previewImage === 'function') wx.previewImage({ current: file, urls: [file], fail });
     else fail();
   },
 
-  /** 任一二维码实例加载失败后移除预览入口，留下确实存在的其他联系渠道。 */
+  /** A failed download ends previews for that instance, not for a valid copy in the other view. */
   onQrError(event) {
-    const { contact, qrFailed } = this.data;
-    if (qrFailed || event.currentTarget.dataset.src !== contact.qr) return;
-    this.setData({ qrFailed: true, canContact: hasTextContact(contact) });
+    const { contact, qrFailed, dialog } = this.data;
+    const { src, placement } = event.currentTarget.dataset;
+    if (src !== contact.qr) return;
+    if (placement === 'dialog') {
+      if (dialog !== 'contact') return;
+      delete this._qrFiles.dialog;
+      this.setData({ dialogQrFailed: true });
+    } else if (!qrFailed) {
+      delete this._qrFiles.inline;
+      this.setData({ qrFailed: true, canContact: hasTextContact(contact) });
+    }
   },
 
   _showDialog(dialog, selectedCard) {
+    if (dialog !== 'contact') delete this._qrFiles.dialog;
     this._copyAttempt += 1;
-    this.setData({ dialog, selectedCard, fallback: '' });
+    this.setData({ dialog, selectedCard, dialogQrFailed: false, fallback: '' });
   },
 
   _copyContact(value) {
@@ -152,4 +179,4 @@ Page({
       if (attempt === this._copyAttempt) this.setData({ fallback: exact });
     });
   },
-});
+}));

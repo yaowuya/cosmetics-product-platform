@@ -1,6 +1,7 @@
-<view class="screen catalog-screen">
+<block wx:if="{{visitorLoaded}}">
+<view class="screen catalog-screen {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
   <view wx:if="{{(cover.image && !coverFailed) || cover.top || cover.bottom}}" class="catalog-hero">
-    <image wx:if="{{cover.image && !coverFailed}}" src="{{cover.image}}" mode="aspectFill" webp="{{true}}" data-src="{{cover.image}}" binderror="onCoverError" aria-label="产品目录封面" />
+    <access-image wx:if="{{cover.image && !coverFailed}}" class="catalog-hero-media" source="{{cover.image}}" mode="aspectFill" data-src="{{cover.image}}" binderror="onCoverError" label="产品目录封面" />
     <view wx:if="{{(cover.top || cover.bottom) && (!cover.imageHasText || coverFailed)}}" class="catalog-slogan">
       <text>{{cover.top}}</text><text class="slogan-main">{{cover.bottom}}</text>
     </view>
@@ -23,7 +24,7 @@
         <view class="board-items">
           <button wx:for="{{boards}}" wx:key="id" class="board-button {{board === item.id ? 'active' : ''}}" data-id="{{item.id}}" bindtap="onBoard" aria-pressed="{{board === item.id}}">
             <view class="board-icon" aria-hidden="true">
-              <image src="{{item.displayIcon}}" mode="aspectFit" data-id="{{item.id}}" data-src="{{item.displayIcon}}" binderror="onBoardIconError" />
+              <access-image class="board-icon-media" source="{{item.displayIcon}}" mode="aspectFit" data-id="{{item.id}}" data-src="{{item.displayIcon}}" binderror="onBoardIconError" />
             </view>
             <text class="board-label">{{item.name}}</text>
             <view wx:if="{{board === item.id}}" class="board-indicator" aria-hidden="true"></view>
@@ -58,10 +59,10 @@
           <button wx:if="{{searchActive}}" class="soft-button" bindtap="onClear">重新查找</button>
         </view>
         <button wx:for="{{items}}" wx:key="imageKey" class="product-row" data-id="{{item.id}}" bindtap="onOpenProduct">
-          <image wx:if="{{item.thumbnail && failedThumbnails[item.id] !== item.thumbnail}}" class="product-thumb" src="{{item.thumbnail}}" mode="aspectFit"
-            lazy-load="{{true}}" webp="{{true}}" data-id="{{item.id}}" data-src="{{item.thumbnail}}" data-version="{{item.imageVersion}}" binderror="onImageError" />
-          <image wx:elif="{{item.image && broken[item.id] !== item.image}}" class="product-thumb" src="{{item.image}}" mode="aspectFit"
-            lazy-load="{{true}}" webp="{{true}}" data-id="{{item.id}}" data-src="{{item.image}}" data-version="{{item.imageVersion}}" binderror="onImageError" />
+          <access-image wx:if="{{item.thumbnail && failedThumbnails[item.id] !== item.thumbnail}}" class="product-thumb" source="{{item.thumbnail}}" mode="aspectFit"
+            lazy="{{true}}" data-id="{{item.id}}" data-src="{{item.thumbnail}}" data-version="{{item.imageVersion}}" binderror="onImageError" />
+          <access-image wx:elif="{{item.image && broken[item.id] !== item.image}}" class="product-thumb" source="{{item.image}}" mode="aspectFit"
+            lazy="{{true}}" data-id="{{item.id}}" data-src="{{item.image}}" data-version="{{item.imageVersion}}" binderror="onImageError" />
           <view wx:else class="product-thumb placeholder" aria-hidden="true"></view>
           <view class="product-summary"><text class="product-name">{{item.name}}</text><text wx:if="{{item.short}}" class="product-benefit">{{item.short}}</text></view>
         </button>
@@ -74,3 +75,5 @@
     </view>
   </block>
 </view>
+</block>
+<include src="../../lib/visitor-feedback.wxml" />

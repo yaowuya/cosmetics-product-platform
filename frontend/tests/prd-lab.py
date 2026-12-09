@@ -24,12 +24,12 @@ def generate():
  assert port not in (3306,1604,5143,5144,5155)
  actors={k:{'login':'prd-'+k.lower(),'temporary':secrets.token_urlsafe(24),'password':secrets.token_urlsafe(24)} for k in ('A','E','P')}
  cfg={'port':port,'dbpass':secrets.token_hex(24),'stoppass':secrets.token_hex(24),'actors':actors};write(SECRET,cfg)
- subprocess.run([str(BIN),'--no-defaults','--initialize-insecure',f'--basedir={BIN.parent.parent}',f'--datadir={DATA}',f'--log-error={BOX/"init.log"}'],check=True,timeout=85,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ subprocess.run([str(BIN),'--no-defaults','--initialize-insecure',f'--basedir={BIN.parent.parent}',f'--datadir={DATA}',f'--tmpdir={BOX}',f'--log-error={BOX/"init.log"}'],check=True,timeout=85,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  sql=BOX/'first.sql';sql.write_text("ALTER USER 'root'@'localhost' IDENTIFIED BY '"+secrets.token_hex(32)+"';\nCREATE DATABASE fp_prd_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;\nCREATE USER 'prd_web'@'127.0.0.1' IDENTIFIED BY '"+cfg['dbpass']+"';\nGRANT ALL ON fp_prd_e2e.* TO 'prd_web'@'127.0.0.1';\nCREATE USER 'prd_stop'@'127.0.0.1' IDENTIFIED BY '"+cfg['stoppass']+"';\nGRANT SHUTDOWN ON *.* TO 'prd_stop'@'127.0.0.1';\n",encoding='ascii');return cfg
 
 def start(c):
  with socket.socket() as s:assert s.connect_ex(('127.0.0.1',c['port']))!=0,'Dedicated port is occupied; no other server will be used'
- opts=[str(BIN),'--no-defaults',f'--basedir={BIN.parent.parent}',f'--datadir={DATA}','--bind-address=127.0.0.1',f'--port={c["port"]}','--mysqlx=OFF','--skip-name-resolve',f'--pid-file={BOX/"owned.pid"}',f'--log-error={BOX/"mysql.log"}'];init=BOX/'first.sql'
+ opts=[str(BIN),'--no-defaults',f'--basedir={BIN.parent.parent}',f'--datadir={DATA}',f'--tmpdir={BOX}','--bind-address=127.0.0.1',f'--port={c["port"]}','--mysqlx=OFF','--skip-name-resolve',f'--pid-file={BOX/"owned.pid"}',f'--log-error={BOX/"mysql.log"}'];init=BOX/'first.sql'
  p=subprocess.Popen(opts+([f'--init-file={init}'] if init.exists() else []),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  for _ in range(100):
   if p.poll() is not None:raise RuntimeError('Dedicated MySQL exited before readiness')

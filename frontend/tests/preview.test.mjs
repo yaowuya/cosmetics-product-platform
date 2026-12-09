@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { previewItem, validSelection, requestMatches } from '../h5/src/preview-api.ts';
+import { previewItem, validSelection, validPublishedSelection, requestMatches } from '../h5/src/preview-api.ts';
+
+test('发布预览使用明确的条目及其版本序号', () => {
+  assert.equal(validPublishedSelection('9007199254740993', '3'), true);
+  for (const seq of ['0', '-1', '01', '1\n', '2147483648']) assert.equal(validPublishedSelection('1', seq), false);
+});
 
 test('预览只接受有效的字符串 ID 和大整数修订',()=>{
   assert.ok(validSelection('9007199254740993','0'));

@@ -43,6 +43,7 @@ def item_view(db: Session, item: ContentItem) -> dict:
     return {
         "id": str(item.id), "kind": item.kind, "config_slot": item.config_slot,
         "revision": str(item.revision), "live_id": str(item.live_id) if live is not None else None,
+        "live_seq": live.seq if live is not None else None,
         "draft": draft.body if draft is not None else None, "live": live.body if live is not None else None,
         "place_ids": [str(ident) for ident in positions],
         "archived_at": item.archived_at.isoformat() + "Z" if item.archived_at else None,

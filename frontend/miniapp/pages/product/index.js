@@ -1,9 +1,10 @@
 /** Read each product independently so withdrawing it never leaves a cached detail visible. */
+const { guardVisitorPage } = require('../../lib/visitor-access');
 const { pageApi } = require('../../lib/public-api');
 const { productView } = require('../../lib/model');
 const { createResource, backToTab, copyValue } = require('../../lib/page-feedback');
 
-Page({
+Page(guardVisitorPage('/pages/product/index', {
   data:{ phase:'loading', message:'', detail:null, coverFailed:false, failedGallery:{}, galleryVersion:0, fallback:'' },
   onLoad(options = {}) {
     const api = pageApi(wx);
@@ -36,4 +37,4 @@ Page({
     });
   },
   onUnload() { this._alive = false; this._opening.cancel(); this._resource.dispose(); },
-});
+}));

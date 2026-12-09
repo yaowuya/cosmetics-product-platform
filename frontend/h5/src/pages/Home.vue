@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VisitorGate } from '../visitor-access.ts';
 import { boardIconPaths } from '../../../shared/board-icons.ts';
 import { requestCatalogBoard } from '../browse.ts';
 import { bases, brandRows, hero, metrics, productLines } from '../home-content.ts';
@@ -11,6 +12,7 @@ function openCatalog(event: MouseEvent, board?: string) {
 }
 </script>
 <template>
+ <VisitorGate>
   <div class="mobile-page">
     <main class="mobile-main home-page" aria-label="首页">
       <section class="home-hero" aria-label="核心定位与产品套组">
@@ -69,4 +71,6 @@ function openCatalog(event: MouseEvent, board?: string) {
     </main>
     <ShowcaseNav current="home" />
   </div>
+
+ </VisitorGate>
 </template>

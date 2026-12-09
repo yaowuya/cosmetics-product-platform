@@ -1,14 +1,15 @@
-"""Anonymous HTTP endpoints for published pages, the product directory and cases."""
+"""Deliver published pages, products and cases after checking current visitor access."""
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.controllers.dependencies import Db
+from app.controllers.public.access import require_visitor
 from app.controllers.public.query import only_query
 from app.schemas.common import ItemId
 from app.services import public_catalog
 
-router = APIRouter(prefix="/api/public")
+router = APIRouter(prefix="/api/public", dependencies=[Depends(require_visitor)])
 Page = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
 

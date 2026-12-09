@@ -19,30 +19,36 @@ const makeupProduct = { name: '验收彩妆精华', code: 'QA-MK-001', short: '�
 const freezeDriedProduct = { name: '验收冻干精华', code: 'QA-FD-001', short: '低温锁鲜，帮助保持活性' };
 const exportProduct = { name: '验收外贸洁面', code: 'QA-EX-001', short: '温和清洁，适合外贸订单' };
 const products = [...skincareProducts, makeupProduct, freezeDriedProduct, exportProduct];
-let detailProductId, makeupProductId;
+let detailProductId, makeupProductId, visitor;
 const productIds = new Map();
 
-/** 业务板块经「新增板块」表单创建，返回节点 ID。 */
+/** 业务板块经「新增板块」抽屉创建，返回节点 ID。 */
 async function addBoard(page, name) {
   await button(page, '新增板块').click();
-  await field(page, '板块名称').fill(name);
-  const response = await h.observe(page, 'POST', '/api/admin/directory/nodes', () => button(page, '添加到草稿').click(), 201);
+  const drawer = page.getByRole('dialog', { name: '新建业务板块', exact: true });
+  await field(drawer, '名称').fill(name);
+  const response = await h.observe(page, 'POST', '/api/admin/directory/nodes', () => button(drawer, '添加到草稿').click(), 201);
   return (await response.json()).id;
 }
 
-/** 分类经板块行的「新增」表单创建，返回节点 ID。 */
+/** 分类先选中左侧板块行，再用页头「新增分类」抽屉创建，返回节点 ID。 */
 async function addChild(page, parentName, name) {
-  const row = page.locator('.tree-row').filter({ has: page.getByText(parentName, { exact: true }) });
-  await row.getByRole('button', { name: '新增', exact: true }).click();
-  await row.getByLabel(`在${parentName}下新增`).fill(name);
-  const response = await h.observe(page, 'POST', '/api/admin/directory/nodes', () => row.getByRole('button', { name: '添加', exact: true }).click(), 201);
+  await page.locator('.sector-row').filter({ has: page.getByText(parentName, { exact: true }) }).locator('.sector-select').click();
+  await button(page, '新增分类').click();
+  const drawer = page.getByRole('dialog', { name: '新建分类', exact: true });
+  await field(drawer, '名称').fill(name);
+  const response = await h.observe(page, 'POST', '/api/admin/directory/nodes', () => button(drawer, '添加到草稿').click(), 201);
   return (await response.json()).id;
 }
 
-/** 读取公开页配置，判断本轮数据是否已经准备过。页面先落到租户同源，避免从空白页发起跨源请求。 */
-async function published(page, path) {
-  if (new URL(page.url()).origin !== base) await h.open(page, '/');
-  return page.evaluate(path => fetch(path).then(response => response.json()), path);
+/** 从已登录且同源的访客页读取发布数据，先确认响应成功再解析。 */
+async function published(page, route) {
+  assert.equal(new URL(page.url()).origin, base);
+  return page.evaluate(async route => {
+    const response = await fetch(route, { redirect: 'error' });
+    if (!response.ok) throw new Error(`GET ${new URL(route, location.origin).pathname}: ${response.status}`);
+    return response.json();
+  }, route);
 }
 
 /** 账号已存在时只登录 E、P，避免重复开通。表格行出现后再判断，避免把页头用户名当成已加载。 */
@@ -86,6 +92,10 @@ async function setup() {
     await h.publish(p, '/admin/directory');
     h.write('nodes.json', { boards: h.boards });
   }
+  visitor = await h.issueVisitor(h.visitorPhone());
+  await h.enableVisitor(visitor, true);
+  await h.loginVisitor(h.V, visitor);
+
   const home = await published(h.V, '/api/public/pages/home');
   if (!home.body?.poster_asset_urls?.length) {
     await h.open(e, '/admin/pages/home_posters');
@@ -134,6 +144,25 @@ function watchApi(page) {
   return { paths, stop: () => page.off('request', listener) };
 }
 
+/** 无编辑权限时，私有预览接口拒绝访问，页面只显示错误。 */
+async function expectPrivatePreviewDenied(page, route, id) {
+  await h.observe(page, 'GET', `/api/admin/items/${id}/preview`, () => h.open(page, route), 401);
+  await page.getByRole('alert').waitFor();
+  assert.equal(await page.locator('.detail-view,.preview-stamp').count(), 0);
+}
+
+/** 通过后台按钮打开隔离租户的真实访客页面。 */
+async function openLiveSitePreview(page, address, route) {
+  await h.open(page, address);
+  await button(page, '线上版本').click();
+  const live = page.locator('iframe[title="线上 H5"]');
+  const src = new URL(await live.getAttribute('src'), base);
+  assert.equal(src.origin, base);
+  assert.equal(src.pathname, route);
+  assert.ok(!src.search && !src.hash, '访客页面的线上入口无需附加参数');
+  return live.contentFrame();
+}
+
 async function verify() {
   await h.runCase('HOME-STATIC', async () => {
     const page = h.V;
@@ -141,7 +170,7 @@ async function verify() {
     try {
       await h.open(page, '/');
       await page.locator('.home-brands img').first().waitFor();
-      assert.deepEqual(api.paths, [], '首页不发起任何接口请求');
+      assert.deepEqual(api.paths.filter(path => path !== '/api/public/access/me'), [], '首页仅允许访客会话检查');
       assert.deepEqual(await page.locator('main > section').evaluateAll(nodes => nodes.map(node => node.className)),
         ['home-hero', 'home-metrics', 'home-bases', 'home-lines', 'home-brands']);
       assert.deepEqual(await page.locator('.home-hero h1 span').allTextContents(),
@@ -157,7 +186,7 @@ async function verify() {
       await page.waitForFunction(() => [...document.querySelectorAll('main img')].every(image => image.complete && image.naturalWidth > 0));
       assert.equal(await page.locator('main img').count(), 26);
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(250, 248, 253)');
-      return '真实运行时提供五个区块与 26 张图片，未发起接口请求';
+      return '真实运行时提供五个区块与 26 张图片，允许访客会话检查';
     } finally { api.stop(); }
   });
 
@@ -281,6 +310,7 @@ async function verify() {
     }
     assert.equal(originals.length, hashes.size, '需要一一对应的隔离验收素材');
     const page = await h.newPage('V-recovery');
+    await h.loginVisitor(page, visitor);
     const alert = page.getByRole('alert').filter({ hasText: '海报加载失败' });
     const hold = await mkdtemp(path.join(h.box, 'poster-outage-'));
     const moved = [];
@@ -336,9 +366,12 @@ async function verify() {
       const photo = h.E.locator('.detail-photo');
       await photo.evaluate(image => image.decode());
       assert.equal(await photo.getAttribute('src'), snapshot.media_urls[item.draft.image_asset_id]);
-      await h.observe(h.V, 'GET', request, () => h.open(h.V, path), 401);
-      await h.V.getByRole('alert').waitFor();
-      assert.equal(await h.V.locator('.detail-view,.preview-stamp').count(), 0);
+      const anonymous = await h.newPage('V-anonymous');
+      try {
+        await expectPrivatePreviewDenied(anonymous, path, item.id);
+      } finally {
+        await anonymous.context().close();
+      }
     } finally {
       await h.open(h.E, '/admin/cases');
       const row = h.E.locator('.el-table__row').filter({ has: h.E.locator(`button[data-item-id="${item.id}"]`) });
@@ -387,11 +420,6 @@ async function verify() {
     await h.save(page);
     await frame.locator('.preview-stamp').waitFor();
     assert.equal(await frame.locator('.poster-slide img').count(), 3);
-    await button(page, '线上版本').click();
-    const live = page.locator('iframe[title="线上 H5"]');
-    await live.waitFor();
-    assert.equal(new URL(await live.getAttribute('src'), base).pathname, '/hot-new');
-    await live.contentFrame().locator('.poster-slide img').first().waitFor();
 
     await h.open(page, '/admin/pages/catalog_cover');
     const label = '仅在草稿中预览的目录封面';
@@ -429,7 +457,33 @@ async function verify() {
     await h.save(page);
     await frame.locator('.cases-hero').getByRole('heading', { name: '验收案例页头', exact: true }).waitFor();
     assert.equal(await button(page, '线上版本').count(), 0);
-    return '海报、目录封面、联系资料与案例页头的授权草稿可预览，海报线上预览打开热门新品';
+    return '海报、目录封面、联系资料与案例页头的授权草稿可预览';
+  });
+
+  await h.runCase('PREVIEW-LIVE-SITE', async () => {
+    const targets = [
+      ['/admin/directory', '/catalog', '.board-tabs button'],
+      ['/admin/pages/home_posters', '/hot-new', '.poster-slide img'],
+      ['/admin/pages/business_contact', '/contact', '.contact-business-card'],
+    ];
+    // 编辑会话单独打开访客页时仍须经过访客身份校验。
+    for (const [address, route, ready] of targets) {
+      const live = await openLiveSitePreview(h.E, address, route);
+      await live.getByRole('heading', { name: '登录查看产品目录', exact: true }).waitFor();
+      assert.equal(await live.locator(ready).count(), 0);
+    }
+
+    const editorWithVisitor = await h.newPage('E');
+    try {
+      await h.loginVisitor(editorWithVisitor, visitor);
+      for (const [address, route, ready] of targets) {
+        const live = await openLiveSitePreview(editorWithVisitor, address, route);
+        await live.locator(ready).first().waitFor();
+      }
+    } finally {
+      await editorWithVisitor.context().close();
+    }
+    return '目录、海报和联系配置的线上入口进入真实访客页，访客登录后显示已发布内容';
   });
 
   await h.runCase('CATALOG', async () => {
@@ -595,8 +649,45 @@ async function verify() {
     assert.equal(await preview.locator('.detail-photo').count(), 0);
     assert.equal(await preview.locator('.detail-long').count(), gallery.length);
 
-    assert.equal((await h.publish(h.P, address)).id, id);
+    const release = await h.publish(h.P, address);
+    assert.equal(release.id, id);
+    await h.open(editor, address);
+    const draftName = `${name}（未发布修订）`;
+    await field(editor, '产品名称').fill(draftName);
+    const savedDraft = await h.save(editor);
+    assert.equal(savedDraft.draft.name, draftName);
+    await preview.getByRole('heading', { name: draftName, exact: true }).waitFor();
+    await button(editor, '列表卡片').click();
+    await preview.locator('.product-card').getByText(draftName, { exact: true }).waitFor();
+
+    await button(editor, '线上版本').click();
+    const live = editor.locator('iframe[title="线上 H5"]');
+    const liveUrl = new URL(await live.getAttribute('src'), base);
+    assert.equal(liveUrl.origin, base);
+    assert.equal(liveUrl.pathname, '/preview');
+    assert.equal(liveUrl.searchParams.get('id'), id);
+    assert.equal(liveUrl.searchParams.get('seq'), String(release.seq));
+    assert.equal(liveUrl.searchParams.get('mode'), 'detail');
+    assert.ok(!liveUrl.searchParams.has('revision'));
+    const liveFrame = live.contentFrame();
+    await liveFrame.getByRole('heading', { name, exact: true }).waitFor();
+    assert.equal(await liveFrame.getByRole('heading', { name: draftName, exact: true }).count(), 0);
+    const livePoster = liveFrame.locator('.detail-long').first();
+    await livePoster.evaluate(image => image.decode());
+    const mediaUrl = new URL(await livePoster.getAttribute('src'), base);
+    assert.equal(mediaUrl.pathname, `/api/admin/media/${gallery[0]}`);
+    assert.equal(mediaUrl.searchParams.get('item_id'), id);
+    assert.equal(mediaUrl.searchParams.get('seq'), String(release.seq));
+
+    const liveRoute = liveUrl.pathname + liveUrl.search;
+    const anonymous = await h.newPage('V-anonymous-live');
+    try {
+      await expectPrivatePreviewDenied(anonymous, liveRoute, id);
+    } finally {
+      await anonymous.context().close();
+    }
     const page = h.V;
+    await expectPrivatePreviewDenied(page, liveRoute, id);
     await h.open(page, `/products?id=${id}`);
     await page.getByRole('heading', { name, exact: true }).waitFor();
     assert.equal(await page.locator('.detail-photo').count(), 0);
@@ -615,6 +706,7 @@ async function verify() {
   await h.runCase('RESPONSIVE', async () => {
     const page = h.V2;
     await page.setViewportSize({ width: 360, height: 620 });
+    await h.loginVisitor(page, visitor);
     for (const [route, ready] of [['/', '.home-hero'], ['/hot-new', '.poster-track'], ['/catalog', '.product-card'], ['/contact', '.contact-business-card']]) {
       await h.open(page, route);
       await page.locator(ready).first().waitFor({ state: 'attached' });
@@ -634,6 +726,10 @@ try {
   const ready = await h.runCase('SETUP', setup);
   if (ready && mode !== '--setup-only') await verify();
 } finally {
-  await h.browser.close();
+  try {
+    if (visitor) await h.runCase('VISITOR-CLEANUP', () => h.enableVisitor(visitor, false));
+  } finally {
+    await h.browser.close();
+  }
   if (h.results.some(result => result.status !== 'PASS')) process.exitCode = 1;
 }

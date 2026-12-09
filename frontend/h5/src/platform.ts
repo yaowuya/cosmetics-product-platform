@@ -3,10 +3,16 @@ export async function copyText(value:string):Promise<boolean> {
   try{if(!value||!navigator.clipboard)return false;await navigator.clipboard.writeText(value);return true;}catch{return false;}
 }
 
-/** Return from an actual same-origin visit; deep links retain a reliable named fallback. */
-export function goBack(fallback:string) {
-  if(document.referrer && new URL(document.referrer).origin===window.location.origin && history.length>1) history.back();
-  else window.location.assign(fallback);
+/** Return to the originating catalog entry when present, otherwise open the H5 catalog. */
+export function goBack(fallback: string) {
+  const source = document.referrer ? new URL(document.referrer) : undefined;
+  const route = source?.pathname.replace(/\/$/, '').toLowerCase();
+  // Login replaces the current entry. Its same-origin referrer can still precede offsite history.
+  if (source?.origin === window.location.origin && (route === fallback || route === `/pages${fallback}`) && history.length > 1) {
+    history.back();
+  } else {
+    window.location.assign(fallback);
+  }
 }
 
 /** Only show device options for genuinely reachable telephone or email values. */

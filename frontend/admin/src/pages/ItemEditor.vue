@@ -68,8 +68,8 @@ const subtitle=computed(()=>{
 });
 const previewSource=ref<'draft'|'live'>('draft');
 const activePreview=computed(()=>{
-  // 公开 H5 只保留产品详情。已发布案例仍可保存并查看私有草稿。
-  if(previewSource.value==='live'&&yes.value) return item.value?.live_id?h5Path(withQuery('/products',{id:item.value.id})):'';
+  // The editor's released version always opens its detail page with the loaded sequence.
+  if(previewSource.value==='live'&&yes.value) return item.value?.live_seq?h5Path(withQuery('/preview',{id:item.value.id,seq:item.value.live_seq,mode:'detail'})):'';
   return item.value?.draft?h5Path(withQuery('/preview',{id:item.value.id,revision:item.value.revision,mode:sidebar.value})):'';
 });
 const itemPath=computed(()=>`/api/admin/items/${props.id}`);
@@ -233,7 +233,7 @@ onMounted(async()=>{await refresh();await options();});
 </script>
 
 <template>
-  <header v-if="!embedded" class="page-head"><div><RouterLink :to="`/${collection}`" class="muted">← {{ yes?'全部产品':'全部案例' }}</RouterLink><h1>{{ display }}</h1><p class="muted">{{item?.live_id?'已有线上版本':'未上线'}} <template v-if="item">· 修订 {{ item.revision }}</template> <span v-if="dirty" class="pill warn">尚未保存</span></p></div></header>
+  <header v-if="!embedded" class="page-head admin-item-heading"><div><RouterLink :to="`/${collection}`" class="muted">← {{ yes?'全部产品':'全部案例' }}</RouterLink><h1>{{ display }}</h1><p class="muted">{{item?.live_id?'已有线上版本':'未上线'}} <template v-if="item">· 修订 {{ item.revision }}</template> <span v-if="dirty" class="pill warn">尚未保存</span></p></div></header>
   <template v-if="!embedded">
     <p v-if="note" role="status" class="notice">{{ note }}</p>
     <div v-if="error" role="alert" class="inline-error">{{ error }}

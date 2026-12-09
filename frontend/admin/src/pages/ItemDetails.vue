@@ -101,7 +101,7 @@ onBeforeUnmount(()=>{viewing=false;});
 </script>
 
 <template>
-  <div class="item-viewer">
+  <div class="item-viewer admin-item-details">
     <div class="viewer-content" role="region" aria-label="条目资料" tabindex="0">
       <p v-if="loading" role="status" class="muted viewer-status">正在载入资料…</p>
       <p v-else-if="error" class="inline-error" role="alert">{{ error }} <button type="button" class="btn link" @click="load">重试加载</button></p>

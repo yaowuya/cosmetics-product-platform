@@ -1,3 +1,4 @@
 {
+  "usingComponents": { "access-image": "/components/access-image/index" },
   "navigationBarTitleText": "案例详情"
 }

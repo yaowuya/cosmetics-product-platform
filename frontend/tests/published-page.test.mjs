@@ -6,7 +6,13 @@ import { usePublishedPage } from '../h5/src/use-published-page.ts';
 
 // Mount the real page lifecycle with a comment node in place of the browser DOM.
 function openHome(t, respond) {
-  const request = t.mock.method(globalThis, 'fetch', respond);
+  const request = t.mock.fn(respond);
+  t.mock.method(globalThis, 'fetch', (...args) => {
+    if (args[0] !== '/api/public/access/me') return request(...args);
+    const now = Date.now();
+    return Promise.resolve(Response.json({ id: '1', login: 'local-test-reader', expires_at: new Date(now + 60_000).toISOString() },
+      { headers: { Date: new Date(now).toUTCString() } }));
+  });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {} });
   let page;
@@ -40,7 +46,7 @@ test('首页遇到网关拒绝或拦截页时保持加载，数据恢复后停�
   assert.equal(request.mock.callCount(), 1);
   await advance(1);
   assert.equal(request.mock.callCount(), 2);
-  assert.equal(request.mock.calls[1].arguments[1].cache, 'reload');
+  assert.equal(request.mock.calls[1].arguments[1].cache, 'no-store');
   assert.equal(page.error.value, '');
   await advance();
   assert.deepEqual(page.body.value, { title: '已发布' });

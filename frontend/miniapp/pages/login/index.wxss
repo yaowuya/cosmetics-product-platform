@@ -1,0 +1,30 @@
+page { background: #faf8fd; color: #00163c; }
+.access-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  gap: 48rpx;
+  box-sizing: border-box;
+  padding: calc(56rpx + env(safe-area-inset-top)) 38rpx calc(40rpx + env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at top right, #e9ecf8, #faf8fd 54%);
+}
+.access-brand { display: flex; align-items: center; gap: 24rpx; }
+.access-mark { display: flex; align-items: center; justify-content: center; width: 80rpx; height: 80rpx; border-radius: 32rpx; background: #00163c; color: #fff; font-size: 31rpx; font-weight: 700; }
+.access-name, .access-subname, .access-title, .access-kicker { display: block; }
+.access-name { font-size: 36rpx; font-weight: 700; }
+.access-subname { color: #44474f; font-size: 24rpx; letter-spacing: .12em; }
+.access-center { width: 100%; max-width: 790rpx; margin: auto; }
+.access-heading { margin-bottom: 48rpx; }
+.access-kicker { font-size: 22rpx; font-weight: 650; color: #216293; letter-spacing: .16em; }
+.access-title { margin-top: 18rpx; font-size: 56rpx; line-height: 72rpx; font-weight: 700; }
+.access-card { padding: 48rpx; border-radius: 40rpx; background: #fff; border: 1px solid #e3e2eb; box-shadow: 0 32rpx 72rpx #00163c0d; }
+.access-label { display: block; margin: 0 0 14rpx; font-size: 28rpx; font-weight: 650; }
+.access-pin-label { margin-top: 34rpx; }
+.access-input { width: 100%; height: 88rpx; box-sizing: border-box; padding: 18rpx 24rpx; border: 1px solid #c4c6d0; border-radius: 24rpx; background: #f4f3f8; font-size: 31rpx; }
+.access-password { position: relative; }
+.access-password .access-input { padding-right: 108rpx; }
+.access-visibility { position: absolute; top: 6rpx; right: 6rpx; padding: 0 18rpx; line-height: 76rpx; background: transparent; color: #00163c; font-size: 24rpx; }
+.access-visibility::after, .access-submit::after { border: 0; }
+.access-error { margin-top: 24rpx; padding: 18rpx 22rpx; border-radius: 18rpx; color: #ba1a1a; background: #fff0ef; font-size: 27rpx; }
+.access-submit { margin: 40rpx 0 0; background: #00163c; color: #fff; border-radius: 100rpx; font-size: 30rpx; font-weight: 650; }
+.access-footer { color: #44474f; text-align: center; font-size: 26rpx; }

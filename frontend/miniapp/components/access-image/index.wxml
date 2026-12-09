@@ -1,0 +1,3 @@
+<view class="access-media-frame {{mode === 'widthFix' ? 'natural' : ''}} {{!localPath && mode === 'widthFix' ? 'pending' : ''}}">
+  <image wx:if="{{localPath}}" class="access-media-image" src="{{localPath}}" mode="{{mode}}" webp="{{true}}" aria-label="{{label}}" data-file="{{localPath}}" bindload="imageLoaded" binderror="imageFailed" />
+</view>

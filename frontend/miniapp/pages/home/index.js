@@ -1,4 +1,5 @@
 /** 首页只展示公开海报；切换 Tab 时保留阅读位置，不保留轮播倒计时。 */
+const { guardVisitorPage } = require('../../lib/visitor-access');
 const { pageApi } = require('../../lib/public-api');
 const { MAX_RETRIES } = require('../../lib/opening-retry');
 const { homeView } = require('../../lib/model');
@@ -8,7 +9,7 @@ const IDLE_MS = 4000;
 
 const nextPosterIndex = (current, count) => (current + 1) % count;
 
-Page({
+Page(guardVisitorPage('/pages/home/index', {
   data: { phase: 'loading', message: '', posters: [], current: 0, mountedPosters: {}, posterVersion: 0 },
 
   /** 启动时自动重试首页读取；成功后仅在所有首屏海报都失效时再试图片。 */
@@ -211,4 +212,4 @@ Page({
       if (this._canAdvance()) this._goTo(nextPosterIndex(this.data.current,this.data.posters.length));
     }, IDLE_MS);
   },
-});
+}));

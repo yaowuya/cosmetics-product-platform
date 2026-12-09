@@ -1,0 +1,4 @@
+<view wx:if="{{!visitorReady}}" class="notice visitor-checking">
+  <text>{{visitorMessage || '正在确认访问权限…'}}</text>
+  <button wx:if="{{visitorMessage}}" class="soft-button" bindtap="onVisitorRetry">重试</button>
+</view>

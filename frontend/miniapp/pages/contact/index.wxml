@@ -11,7 +11,9 @@
   </view>
 </template>
 
-<view class="screen contact-screen">
+<block wx:if="{{visitorLoaded}}">
+<view class="screen contact-screen {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
+  <button class="soft-button visitor-exit" bindtap="onVisitorLogout">退出登录</button>
   <view class="contact-header">
     <view>
       <view class="contact-title">服务与合作</view>
@@ -40,7 +42,7 @@
       <view class="business-intro">配方打样、生产合作、品牌开发，欢迎沟通。</view>
       <view wx:if="{{phase === 'ready'}}" class="business-card">
         <button wx:if="{{contact.qr && !qrFailed}}" class="qr-button qr-small" bindtap="previewQr" aria-label="预览商务联系二维码">
-          <image class="qr-image" src="{{contact.qr}}" mode="aspectFit" data-src="{{contact.qr}}" binderror="onQrError" />
+          <access-image class="qr-image" source="{{contact.qr}}" mode="aspectFit" data-src="{{contact.qr}}" binddownloaded="onQrReady" binderror="onQrError" />
         </button>
         <view class="business-copy">
           <view class="business-title">商务合作</view>
@@ -61,7 +63,7 @@
   </view>
 </view>
 
-<view wx:if="{{dialog}}" class="contact-overlay">
+<view wx:if="{{dialog}}" class="contact-overlay {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
   <view class="dialog-mask" bindtap="closeDialog" catchtouchmove="blockBackgroundScroll" />
   <view class="contact-dialog" aria-role="dialog" aria-label="{{dialog === 'service' ? selectedCard.title : '联系商务合作'}}">
     <view class="dialog-heading">
@@ -71,13 +73,14 @@
     <block wx:if="{{dialog === 'service'}}">
       <template is="service-art" data="{{card: selectedCard}}" />
     </block>
-    <scroll-view wx:else class="dialog-body {{contact.qr && !qrFailed ? 'dialog-body-with-qr' : ''}}" scroll-y>
-      <button wx:if="{{contact.qr && !qrFailed}}" class="qr-button qr-large" bindtap="previewQr" aria-label="预览商务联系二维码">
-        <image class="qr-image" src="{{contact.qr}}" mode="aspectFit" data-src="{{contact.qr}}" binderror="onQrError" />
+    <scroll-view wx:else class="dialog-body {{contact.qr && !dialogQrFailed ? 'dialog-body-with-qr' : ''}}" scroll-y>
+      <button wx:if="{{contact.qr && !dialogQrFailed}}" class="qr-button qr-large" bindtap="previewQr" aria-label="预览商务联系二维码">
+        <access-image class="qr-image" source="{{contact.qr}}" mode="aspectFit" data-src="{{contact.qr}}"
+          data-placement="dialog" binddownloaded="onQrReady" binderror="onQrError" />
       </button>
-      <view wx:if="{{contact.qr && !qrFailed}}" class="qr-hint">扫码添加企业微信，点击预览二维码</view>
-      <view wx:if="{{qrFailed}}" class="business-description">二维码加载失败</view>
-      <view wx:if="{{!canContact}}" class="business-description">暂无其他联系方式</view>
+      <view wx:if="{{contact.qr && !dialogQrFailed}}" class="qr-hint">扫码添加企业微信，点击预览二维码</view>
+      <view wx:if="{{dialogQrFailed}}" class="business-description">二维码加载失败</view>
+      <view wx:if="{{(!contact.qr || dialogQrFailed) && !contact.wechat && !contact.phone && !contact.email}}" class="business-description">暂无其他联系方式</view>
       <view wx:if="{{contact.wechat}}" class="contact-entry">
         <view class="entry-copy"><text class="entry-label">微信号</text><text class="entry-value" user-select>{{contact.wechat}}</text></view>
         <button class="soft-button contact-action" bindtap="copyWechat" aria-label="复制微信号">复制</button>
@@ -97,3 +100,5 @@
     </scroll-view>
   </view>
 </view>
+</block>
+<include src="../../lib/visitor-feedback.wxml" />

@@ -1,9 +1,10 @@
-<view class="home" bindtouchstart="onTouchStart" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd">
+<block wx:if="{{visitorLoaded}}">
+<view class="home {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}" bindtouchstart="onTouchStart" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd">
   <block wx:if="{{phase === 'ready' && posters.length}}">
     <swiper class="poster-track" current="{{current}}" circular="{{posters.length > 1}}" bindchange="onSlideChange">
       <swiper-item wx:for="{{posters}}" wx:key="*this">
         <scroll-view class="poster-scroll" scroll-y bindscroll="onPosterScroll" data-src="{{item}}" data-version="{{posterVersion}}">
-          <image wx:if="{{mountedPosters[item]}}" class="poster-image" mode="widthFix" src="{{item}}" webp="{{true}}" aria-label="企业产品海报，第 {{index + 1}} 张"
+          <access-image wx:if="{{mountedPosters[item]}}" class="poster-image" mode="widthFix" source="{{item}}" label="企业产品海报，第 {{index + 1}} 张"
             bindload="onPosterLoad" binderror="onPosterError" data-src="{{item}}" data-version="{{posterVersion}}" />
         </scroll-view>
       </swiper-item>
@@ -29,3 +30,5 @@
     <button class="soft-button" bindtap="retry">重新加载</button>
   </view>
 </view>
+</block>
+<include src="../../lib/visitor-feedback.wxml" />

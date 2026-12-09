@@ -1,4 +1,5 @@
-<view class="screen product-detail">
+<block wx:if="{{visitorLoaded}}">
+<view class="screen product-detail {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
   <view wx:if="{{phase === 'loading'}}" class="notice">正在加载产品…</view>
   <view wx:elif="{{phase !== 'ready'}}" class="notice">
     <text class="notice-title">{{message || '暂无展示产品'}}</text>
@@ -7,7 +8,7 @@
   </view>
   <block wx:elif="{{detail}}">
     <view wx:if="{{detail.image}}" class="product-cover">
-      <image wx:if="{{!coverFailed}}" src="{{detail.image}}" mode="aspectFill" binderror="onCoverError" aria-label="{{detail.name}}" />
+      <access-image wx:if="{{!coverFailed}}" class="product-cover-media" source="{{detail.image}}" mode="aspectFill" binderror="onCoverError" label="{{detail.name}}" />
       <view wx:else class="product-cover-fallback">产品图片暂不可用</view>
     </view>
     <view class="detail-content">
@@ -23,10 +24,12 @@
       </view>
     </view>
     <block wx:for="{{detail.gallery}}" wx:key="*this">
-      <image wx:if="{{!failedGallery[item]}}" class="detail-long" src="{{item}}" mode="widthFix" lazy-load="{{true}}" webp="{{true}}"
-        data-src="{{item}}" data-version="{{galleryVersion}}" binderror="onLongError" aria-label="{{detail.name}}的第 {{index + 1}} 张详情长图" />
+      <access-image wx:if="{{!failedGallery[item]}}" class="detail-long" source="{{item}}" mode="widthFix" lazy="{{true}}"
+        data-src="{{item}}" data-version="{{galleryVersion}}" binderror="onLongError" label="{{detail.name}}的第 {{index + 1}} 张详情长图" />
       <view wx:else class="notice">第 {{index + 1}} 张详情长图暂不可用</view>
     </block>
     <button class="soft-button detail-back" bindtap="onBack">返回产品目录</button>
   </block>
 </view>
+</block>
+<include src="../../lib/visitor-feedback.wxml" />

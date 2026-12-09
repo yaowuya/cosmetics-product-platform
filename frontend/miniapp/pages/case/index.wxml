@@ -1,7 +1,8 @@
-<view class="screen case-detail">
+<block wx:if="{{visitorLoaded}}">
+<view class="screen case-detail {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
   <block wx:if="{{phase === 'ready'}}">
     <view class="case-detail-cover placeholder">
-      <image wx:if="{{detail.image && !imageFailed}}" class="case-detail-image" src="{{detail.image}}"
+      <access-image wx:if="{{detail.image && !imageFailed}}" class="case-detail-image" source="{{detail.image}}"
         mode="aspectFit" data-src="{{detail.image}}" binderror="onImageError" />
       <view wx:else class="case-detail-no-image">暂无可用配图</view>
     </view>
@@ -37,3 +38,5 @@
     <button class="soft-button" bindtap="onBack">返回品牌案例</button>
   </view>
 </view>
+</block>
+<include src="../../lib/visitor-feedback.wxml" />

@@ -111,10 +111,12 @@ def audit_page(db: Session, *, include_accounts: bool, include_content: bool,
     if receipt is not None:
         publisher_id, request_key = receipt
         query = query.where(Audit.action == "publish", Audit.actor_id == publisher_id, Audit.request_key == request_key)
+    # 后台账号与访客账号变更都归治理审计，由管理权限控制可见性。
+    governance_targets = ("account", "visitor_account")
     if not include_content:
-        query = query.where(Audit.target_kind == "account")
+        query = query.where(Audit.target_kind.in_(governance_targets))
     if not include_accounts:
-        query = query.where(Audit.target_kind != "account")
+        query = query.where(Audit.target_kind.not_in(governance_targets))
     for column, value in ((Audit.actor_id, actor_id), (Audit.target_kind, target_kind), (Audit.target_id, target_id)):
         if value is not None:
             query = query.where(column == value)
