@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const id = '9007199254740999';
-const origin = 'https://127.0.0.1:5145';
+const origin = require('../lib/config').resolveOrigin('develop');
 const token = 'a'.repeat(43);
 const expiry = () => new Date(Date.now() + 3600_000).toISOString();
 const pendingTick = () => new Promise(resolve => setImmediate(resolve));

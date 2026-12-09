@@ -13,7 +13,6 @@
 
 <block wx:if="{{visitorLoaded}}">
 <view class="screen contact-screen {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
-  <button class="soft-button visitor-exit" bindtap="onVisitorLogout">退出登录</button>
   <view class="contact-header">
     <view>
       <view class="contact-title">服务与合作</view>
@@ -61,6 +60,7 @@
       <view wx:else class="notice">暂无公开商务联系方式</view>
     </view>
   </view>
+  <button class="soft-button visitor-exit" bindtap="onVisitorLogout">退出登录</button>
 </view>
 
 <view wx:if="{{dialog}}" class="contact-overlay {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">

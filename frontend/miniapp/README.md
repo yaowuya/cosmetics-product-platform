@@ -5,17 +5,19 @@
 ## 开发者工具导入
 
 1. 如果本目录还没有 `project.config.json`，先把[工程模板](project.config.example.json)复制为 `project.config.json`；已有本机配置就直接保留。打开微信开发者工具，选择 **导入项目 → 小程序**，项目目录选本目录（`frontend/miniapp`，不是仓库根目录）。模板里的 `touristappid` 是占位值，请在工具内选择自己有权限的小程序 AppID，不填 AppSecret。Git 忽略本机的 `project.config.json` 和 `project.private.config.json`，团队共用设置修改模板。
-2. 按[开发部署手册](../../docs/开发部署手册.md#L17-L35)使用独立测试环境的后端及受信任的本地证书。常规 H5 和管理端仍在 `https://127.0.0.1:5144`；候选验证不要连接正式数据。
-3. 另开终端，在对应测试仓库根目录运行 `node frontend/tools/miniapp-local.cjs`。小程序[开发版来源](lib/config.js#L2-L6)使用 `https://127.0.0.1:5145`。[本机转发工具](../tools/miniapp-local.cjs)只在回环地址上以 HTTPS 转发允许的原生登录、会话和已发布内容请求，不转发 Cookie。证书与私钥分别通过 `SHOWCASE_TLS_CERT_FILE` 和 `SHOWCASE_TLS_KEY_FILE` 指定。未登录访问 `/api/public/pages/home` 应返回 `401`。
-4. 在微信开发者工具的「设置 → 项目设置 → 本地设置」中，仅为本机模拟器调试勾选「不校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书」，不要提交关闭配置。本机 HTTPS 证书需要覆盖 `127.0.0.1` 并受当前系统用户信任。`127.0.0.1` 只指当前设备，不用于真机或发布。换已获准的 QA 来源时只填协议、主机及所需端口，不加 `/api`、尾斜杠或参数。
-5. 编译后登录并检查原有六个内容页。空配置会显示未配置，尚未发布的数据会显示空态，服务失败可重试。接通后若没有内容，先用正常管理端流程在独立 QA 环境发布合成海报、分类、商品、案例和联系方式。
+2. 开发版（`develop`）默认直连 `https://www.zhongwuya.site`，无需启动本机 API 或转发工具。在微信开发者工具的「设置 → 项目设置 → 本地设置」中取消勾选「不校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书」。见 [环境配置](lib/config.js#L2-L6)。
+3. 编译后登录并检查原有六个内容页。空配置会显示未配置，尚未发布的数据会显示空态，服务失败可重试。
+
+需要测试数据时，先将 `lib/config.js` 中的 `develop` 改为获准使用的独立 QA HTTPS 域名。该域名须登记为小程序的 `request` 和 `downloadFile` 合法域名。再通过同一 QA 环境的管理后台发布合成海报、分类、商品、案例和联系方式，重新编译并用该环境的访客账号登录。
+
+本机服务与自动化联调可使用 `https://127.0.0.1:5145` 转发。启动本机 API 后，在仓库根目录运行 `node frontend/tools/miniapp-local.cjs`。转发需有覆盖 `127.0.0.1` 且受系统信任的 HTTPS 证书，可用 `SHOWCASE_TLS_CERT_FILE`、`SHOWCASE_TLS_KEY_FILE` 指定证书和私钥。启用合法域名校验的模拟器和真机使用已登记的 HTTPS 域名。见 [开发部署手册](../../docs/开发部署手册.md#L17-L35)和 [本机转发脚本](../tools/miniapp-local.cjs)。
 
 ## 接现有腾讯云服务器
 
 1. DNS 给 API 主机名添加 A 记录，指向服务器公网 IP（或现有网关）。如使用中国大陆服务，按要求完成网站 ICP 备案，并另行核对小程序主体、服务类目和微信备案。
 2. 让现有网关在该域名的 **HTTPS 443** 提供受信任的完整证书链，把 `/api/public/`（包含 `/api/public/media/`）原样转发到现有公开服务。不要把后台路由、FastAPI 端口或数据库一并暴露；现有 H5/PC 的入口不必更换。参见 [原部署边界](../../deploy/runbook.md#L5-L10)。
-3. 在微信公众平台的小程序「开发管理 → 开发设置 → 服务器域名」将同一个已批准的 HTTPS 主机登记为 **request 合法域名** 和 **downloadFile 合法域名**。原生 JSON 和媒体下载使用访客 Bearer 会话；`wx.previewImage` 使用当前会话下载的临时文件，不加载远程地址。不要登记服务器 IP 或用 WebView 业务域名替代。见 [微信网络文档](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/network.html)。
-4. 分别填写 `trial` 和 `release`（可以是相同获准来源，也可分测试、生产）。它们只认明确配置的公网 HTTPS 主机，不继承 `develop`，也不接受裸 IP 和非 443 端口。体验版和正式版保持校验开启。正式发布前请从手机网络和 Wi-Fi 分别访问，排查证书链、DNS、域名白名单及网关路径。
+3. 在微信公众平台的小程序「开发管理 → 开发设置 → 服务器域名」确认 `https://www.zhongwuya.site` 同时登记为 **request 合法域名** 和 **downloadFile 合法域名**。原生 JSON 和媒体下载使用访客 Bearer 会话；`wx.previewImage` 使用当前会话下载的临时文件，不加载远程地址。不要登记服务器 IP 或用 WebView 业务域名替代。见 [微信网络文档](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/network.html)。
+4. 体验版（`trial`）和正式版（`release`）均显式配置为 `https://www.zhongwuya.site`。更换来源时，在对应环境填写获准的公网 HTTPS 地址，格式为 `https://主机名`，使用默认 443 端口。体验版和正式版保持校验开启。正式发布前请从手机网络和 Wi-Fi 分别访问，排查证书链、DNS、域名白名单及网关路径。
 
 ## 验证与发布前检查
 

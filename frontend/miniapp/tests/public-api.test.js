@@ -99,18 +99,32 @@ test('the credential boundary rejects absolute content or media addresses before
   assert.equal(downloads, 0);
 });
 
-test('the simulator binds relative published references to its HTTPS API transport', async () => {
-  const api = pageApi({
-    getAccountInfoSync: () => ({ miniProgram: { envVersion: 'develop' } }),
-    getStorageSync: () => ({ origin: 'https://127.0.0.1:5145', token: 'a'.repeat(43), expiresAt: new Date(Date.now() + 60_000).toISOString() }),
-    request({ url, success }) {
-      assert.equal(url, 'https://127.0.0.1:5145/api/public/pages/home');
-      success({ statusCode: 200, data: { page: 'home', body: {} } });
-    },
+for (const envVersion of ['develop', 'trial', 'release']) {
+  test(`${envVersion} loads published posters and catalog from the online HTTPS origin`, async () => {
+    const online = 'https://www.zhongwuya.site';
+    assert.equal(resolveOrigin(envVersion), online);
+    const token = 'a'.repeat(43);
+    const requests = [];
+    const api = pageApi({
+      getAccountInfoSync: () => ({ miniProgram: { envVersion } }),
+      getStorageSync: () => ({ origin: online, token, expiresAt: new Date(Date.now() + 60_000).toISOString() }),
+      request({ url, header, method, success }) {
+        requests.push({ url, header, method });
+        const data = url.endsWith('/pages/home') ? { page: 'home', body: {} } : { nodes: [], counts: {} };
+        success({ statusCode: 200, data });
+      },
+    });
+    assert.deepEqual(await api.page('home'), {});
+    assert.deepEqual(await api.catalog(), { nodes: [], counts: {} });
+    assert.deepEqual(requests.map(({ url }) => url), [`${online}/api/public/pages/home`, `${online}/api/public/catalog`]);
+    for (const { header, method } of requests) {
+      assert.equal(method, 'GET');
+      assert.equal(header.Authorization, `Bearer ${token}`);
+      assert.equal(header.Cookie, undefined);
+    }
+    assert.equal(api.mediaUrl('/api/public/media/6'), '/api/public/media/6');
   });
-  assert.equal(api.mediaUrl('/api/public/media/6'), '/api/public/media/6');
-  assert.deepEqual(await api.page('home'), {});
-});
+}
 
 test('a stored visitor from another origin cannot authorize published reads', async () => {
   let count = 0;
@@ -127,7 +141,7 @@ test('a stored visitor from another origin cannot authorize published reads', as
 });
 
 test('published JSON sends a bearer from the current origin-bound visitor session', async () => {
-  const configured = 'https://127.0.0.1:5145';
+  const configured = resolveOrigin('develop');
   const token = 'c'.repeat(43);
   let sentBearer = false;
   const api = pageApi({
@@ -147,7 +161,7 @@ test('a misconfigured release does not inherit develop or use IP, paths or arbit
   assert.equal(resolveOrigin('trial', config), origin);
   assert.equal(resolveOrigin('release', config), '');
   assert.equal(resolveOrigin(undefined, config), '');
-  assert.equal(resolveOrigin('release'), '');
+  assert.equal(resolveOrigin(undefined), '');
   for (const value of ['https://127.0.0.1', 'http://showcase.example.com', `${origin}/api`, `${origin}:5155`,
     'https://user@showcase.example.com', `${origin}?path=`, 'https://demo.localhost', 'https://127.0.0.1.nip.io:123']) {
     assert.equal(resolveOrigin('release', { release: value }), '', value);

@@ -8,6 +8,8 @@ page {
   color: #182c3b;
 }
 
+.contact-screen > .visitor-exit { margin: 20rpx auto 0; }
+
 .contact-header {
   display: flex;
   align-items: center;

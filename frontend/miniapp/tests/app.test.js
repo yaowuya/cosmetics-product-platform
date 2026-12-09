@@ -22,6 +22,18 @@ test('original pages conceal protected content while checking visitor access and
   }
 });
 
+test('contact places its single logout action after the content and before the dialog', () => {
+  const markup = read('pages/contact/index.wxml');
+  const screen = markup.split('<view wx:if="{{dialog}}"', 1)[0].trimEnd();
+  assert.equal([...markup.matchAll(/\bbindtap="onVisitorLogout"/g)].length, 1);
+  assert.match(screen, /<\/view>\s*<button\b[^>]*bindtap="onVisitorLogout"[^>]*>退出登录<\/button>\s*<\/view>$/);
+});
+
+test('contact centers the bottom logout action without changing other pages', () => {
+  const styles = read('pages/contact/index.wxss');
+  assert.match(styles, /\.contact-screen\s*>\s*\.visitor-exit\s*\{[^}]*\bmargin:\s*20rpx\s+auto\s+0;/);
+});
+
 test('the authorized image component uses supported class selectors for its sizing', () => {
   const template = read('components/access-image/index.wxml');
   const styles = read('components/access-image/index.wxss');
