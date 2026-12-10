@@ -1,0 +1,5 @@
+:host { display: block; }
+.access-media-frame, image { width: 100%; height: 100%; }
+image { display: block; }
+.natural, .natural image { height: auto; }
+.pending { min-height: 210rpx; }

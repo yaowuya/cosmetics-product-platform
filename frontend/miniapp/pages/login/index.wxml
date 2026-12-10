@@ -1,0 +1,34 @@
+<view class="access-screen" style="padding-top: {{topPadding}}px; padding-bottom: {{bottomPadding}}px;">
+  <view class="access-brand">
+    <view class="access-mark" aria-hidden="true">W</view>
+    <view><text class="access-name">WEITAI®</text><text class="access-subname">微肽生物</text></view>
+  </view>
+  <view class="access-center">
+    <view class="access-card">
+      <form bindsubmit="submit">
+        <label class="access-label" for="visitor-login">访问账号</label>
+        <input id="visitor-login" class="access-input" value="{{login}}" maxlength="-1" placeholder="请输入 11 位手机号"
+          disabled="{{submitting}}" bindinput="inputLogin" />
+        <label class="access-label access-pin-label" for="visitor-pin">访问密码</label>
+        <view class="access-password">
+          <input id="visitor-pin" class="access-input" type="number" password="{{!visible}}" value="{{password}}" maxlength="6"
+            placeholder="请输入 6 位数字" confirm-type="go" disabled="{{submitting}}" bindinput="inputPassword" bindconfirm="submit" />
+          <button class="access-visibility" aria-label="{{visible ? '隐藏密码' : '显示密码'}}"
+            disabled="{{submitting}}" bindtap="togglePassword">
+            <image class="access-eye" src="{{visible ? './eye-off.svg' : './eye.svg'}}" mode="aspectFit" aria-hidden="true" />
+          </button>
+        </view>
+        <view wx:if="{{message}}" class="access-error" role="alert">{{message}}</view>
+        <view class="access-consent">
+          <view class="access-check {{agreed ? 'access-check-on' : ''}}" role="checkbox" aria-checked="{{agreed}}"
+            aria-label="同意用户服务协议和隐私政策" bindtap="toggleAgree" />
+          <view class="access-consent-copy">
+            <text>我已阅读并同意</text><text class="access-link" catchtap="openTerms" data-page="agreement">《用户服务协议》</text><text>和</text><text class="access-link" catchtap="openTerms" data-page="privacy">《隐私政策》</text>
+          </view>
+        </view>
+        <button class="access-submit" form-type="submit" disabled="{{submitting}}">{{submitting ? '登录中…' : '登录'}}</button>
+      </form>
+    </view>
+  </view>
+  <text class="access-footer">账号开通与重置请联系管理员</text>
+</view>

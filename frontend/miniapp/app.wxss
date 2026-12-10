@@ -1,10 +1,20 @@
-page { background:#fff; color:#000; font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; font-size:28rpx; }
+/* Shared colors follow H5; native pages keep the system navigation and tab bar. */
+page {
+  --primary:#00163c; --secondary:#216293; --surface:#faf8fd; --surface-low:#f4f3f8; --surface-container:#efedf2;
+  --ink:#1a1b1f; --muted:#44474f; --outline:#c4c6d0; --mono:Menlo,Consolas,monospace;
+  background:var(--surface); color:var(--ink); font-family:'PingFang SC','Microsoft YaHei',system-ui,-apple-system,sans-serif;
+  font-size:28rpx; line-height:1.5;
+}
 view,scroll-view,swiper,swiper-item,image,input,button { box-sizing:border-box; }
 button { margin:0; padding:0; font:inherit; color:inherit; background:transparent; line-height:1.45; border-radius:0; }
 button::after { border:0; }
 .screen { min-width:0; }
-.notice { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20rpx; padding:48rpx 24rpx; color:#58636e; text-align:center; }
-.notice-title { font-weight:650; color:#25323c; }
-.soft-button { min-height:68rpx; display:inline-flex; align-items:center; justify-content:center; padding:8rpx 24rpx; border-radius:34rpx; color:#29668f; background:#edf6fc; font-size:26rpx; font-weight:600; }
-.placeholder { display:block; background:#edf2f6; }
-.selectable-note { color:#58636e; word-break:break-all; }
+.notice { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16rpx; padding:48rpx 24rpx; color:var(--muted); text-align:center; }
+.notice-title { font-weight:600; color:var(--primary); }
+.soft-button { min-height:64rpx; display:inline-flex; align-items:center; justify-content:center; padding:8rpx 20rpx; border-radius:999rpx; color:#003354; background:#cee5ff; font-size:24rpx; font-weight:600; }
+.placeholder { display:block; background:var(--surface-low); }
+.selectable-note { color:var(--muted); word-break:break-all; }
+/* Keep a tab's scroll and current media mounted during a foreground session check. */
+.visitor-concealed { visibility:hidden; pointer-events:none; }
+.visitor-checking { position:fixed; inset:0; z-index:30; background:var(--surface); }
+.visitor-exit { margin:20rpx 26rpx 0 auto; display:flex; width:fit-content; }

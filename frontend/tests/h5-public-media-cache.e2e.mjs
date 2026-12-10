@@ -28,6 +28,7 @@ from app.application import create_app
 from app.core.db import session
 from app.local import local_site
 from app.models import Account, Asset, Base, ContentItem, DirectoryNode, Release, ReleaseAsset, ReleasePlace
+from app.services.thumbnails import ensure_display_thumbnail
 
 
 def initialize(database, media):
@@ -74,6 +75,8 @@ with TemporaryDirectory(prefix='showcase-media-cache-') as temp, socket.socket()
     os.environ.pop('DATABASE_URL', None)
     database = create_engine(URL.create('sqlite', database=str(path / 'fixture.sqlite')))
     initialize(database, media)
+    with Session(database) as db:
+        ensure_display_thumbnail(db.get(Asset, 2))
 
     def fixture_session():
         with Session(database) as db:
@@ -143,7 +146,7 @@ async function mediaNetwork(context, page) {
   const completed = [];
   client.on('Network.requestWillBeSent', event => {
     const path = new URL(event.request.url).pathname;
-    if (!/^\/api\/public\/media\/\d+(?:\/thumbnail)?$/.test(path)) return;
+    if (!/^\/api\/public\/media\/\d+(?:\/(?:thumbnail|display-thumbnail))?$/.test(path)) return;
     started.push(path);
     tracked.set(event.requestId, { path, bodyBytes: 0 });
   });
@@ -209,30 +212,34 @@ try {
     if (request.resourceType() === 'document') documentRequests.push(new URL(request.url()).pathname);
   });
   const home = '/api/public/media/1';
-  const catalog = '/api/public/media/2';
+  const catalog = '/api/public/media/2/display-thumbnail';
   const thumbnail = '/api/public/media/4/thumbnail';
   const newHome = '/api/public/media/3';
   const homeSelector = '.poster-slide img';
-  const catalogSelector = '.catalog-cover img';
   const thumbnailSelector = 'img.product-thumb';
   const navigation = page.getByRole('navigation', { name: '主导航' });
   const visit = (label, path) => visitTab(page, navigation, origin, label, path);
 
-  await page.goto(origin);
+  await page.goto(`${origin}/hot-new`);
   await page.evaluate(() => { window.__mediaCacheDocument = true; });
   const firstHome = await loadedImage(page, homeSelector, completed, 0, home);
   const homeNode = await page.locator(homeSelector).elementHandle();
   const catalogStart = completed.length;
   await visit('产品目录', '/catalog');
-  const firstCatalog = await loadedImage(page, catalogSelector, completed, catalogStart, catalog);
-  const catalogNode = await page.locator(catalogSelector).elementHandle();
   const firstThumbnail = await loadedImage(page, thumbnailSelector, completed, catalogStart, thumbnail);
   const thumbnailNode = await page.locator(thumbnailSelector).elementHandle();
-  for (const first of [firstHome, firstCatalog, firstThumbnail]) {
+  assert.equal(await page.locator('.catalog-cover').count(), 0);
+  assert.ok(!started.includes(catalog), 'The H5 directory no longer requests the catalog cover');
+  for (const first of [firstHome, firstThumbnail]) {
     assert.equal(first.status, 200);
     assert.ok(first.bodyBytes > 0 && first.etag, `First request must transfer the image and ETag: ${first.path}`);
   }
-  for (const first of [firstHome, firstCatalog]) {
+  // The cover still has public media semantics for other clients even though the H5 directory hides it.
+  const coverResponse = await fetch(`${origin}${catalog}`);
+  const firstCatalog = { path: catalog, etag: coverResponse.headers.get('etag') };
+  assert.equal(coverResponse.status, 200);
+  assert.ok(firstCatalog.etag && (await coverResponse.arrayBuffer()).byteLength > 0);
+  for (const first of [firstHome, firstCatalog, firstThumbnail]) {
     const conditional = await fetch(`${origin}${first.path}`, { headers: { 'If-None-Match': first.etag } });
     assert.equal(conditional.status, 304, `A new visit can revalidate ${first.path}`);
     assert.equal((await conditional.arrayBuffer()).byteLength, 0, `304 must not transfer image bytes for ${first.path}`);
@@ -240,9 +247,9 @@ try {
 
   const revisitStart = started.length;
   for (const [label, path, selector, image] of [
-    ['品牌案例', '/cases'], ['联系我们', '/contact'],
-    ['首页', '/', homeSelector, homeNode], ['产品目录', '/catalog', catalogSelector, catalogNode],
-    ['首页', '/', homeSelector, homeNode], ['产品目录', '/catalog', catalogSelector, catalogNode],
+    ['热门新品', '/hot-new', homeSelector, homeNode], ['联系我们', '/contact'], ['首页', '/'],
+    ['产品目录', '/catalog'], ['热门新品', '/hot-new', homeSelector, homeNode],
+    ['首页', '/'], ['产品目录', '/catalog'],
   ]) {
     await visit(label, path);
     if (selector) await assertRetainedImage(page, selector, image, path);
@@ -250,10 +257,11 @@ try {
   }
   assert.deepEqual(started.slice(revisitStart).filter(path => [home, catalog, thumbnail].includes(path)), [],
     'Switching to previously loaded tabs must not request the same images again');
-  assert.deepEqual(documentRequests, ['/'], 'Bottom navigation must stay within the initial document');
+  assert.deepEqual(documentRequests, ['/hot-new'], 'Bottom navigation must stay within the initial document');
 
   await visit('联系我们', '/contact');
   assert.equal((await fetch(`${origin}/api/__fixture__/update-public-images`, { method: 'POST' })).status, 204);
+  assert.equal((await fetch(`${origin}/api/public/media/2`)).status, 404, 'The withdrawn catalog original also becomes unavailable');
   for (const { path, etag } of [firstHome, firstCatalog, firstThumbnail]) {
     const direct = await fetch(`${origin}${path}`, { headers: { 'If-None-Match': etag } });
     assert.equal(direct.status, 404, `Visibility must be checked before a conditional response for ${path}`);
@@ -262,14 +270,13 @@ try {
   }
 
   const replacementStart = completed.length;
-  await visit('首页', '/');
+  await visit('热门新品', '/hot-new');
   const replacement = await loadedImage(page, `${homeSelector}[src="${newHome}"]`, completed, replacementStart, newHome);
   assert.equal(replacement.status, 200, 'A changed publication loads the replacement image');
   assert.ok(replacement.bodyBytes > 0);
   await visit('产品目录', '/catalog');
-  await page.locator(catalogSelector).waitFor({ state: 'detached' });
   await page.locator(thumbnailSelector).waitFor({ state: 'detached' });
-  assert.deepEqual(documentRequests, ['/'], 'Publication changes should refresh within the same document');
+  assert.deepEqual(documentRequests, ['/hot-new'], 'Publication changes should refresh within the same document');
   console.log('H5 tabs keep decoded originals and catalog thumbnails without requests. Original revalidation returns 304, withdrawn URLs return 404, and tab re-entry updates changed images.');
 } finally {
   try { await browser?.close(); } finally { await server.close(); }

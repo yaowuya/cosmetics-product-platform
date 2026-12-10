@@ -1,0 +1,4 @@
+.terms { padding: 32rpx 32rpx 64rpx; color: #1a1b1f; font-size: 28rpx; line-height: 1.7; }
+.terms-title { display: block; margin-bottom: 24rpx; font-size: 40rpx; font-weight: 700; }
+.terms-section { display: block; margin-top: 28rpx; }
+.terms-heading { display: block; margin-bottom: 8rpx; font-weight: 650; }

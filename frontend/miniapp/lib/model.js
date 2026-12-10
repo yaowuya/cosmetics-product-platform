@@ -48,11 +48,28 @@ function homeView(body, mediaUrl) {
   return [...new Set(rows(body.poster_asset_urls).map(mediaUrl).filter(Boolean))];
 }
 
-function catalogCover(body, mediaUrl) {
-  const image = mediaUrl(body.cover_asset_url);
-  // The page hides duplicate typography while a text-bearing image is available.
-  return { image, imageHasText: !!image && body.image_has_text === true,
-    top: text(body.slogan_top), bottom: text(body.slogan_bottom) };
+/** Use the same public template identities and ordered identifiers as H5. */
+function productTemplate(body) {
+  return body.product_template === 'medical' || body.product_template === 'export' ? body.product_template : 'standard';
+}
+
+function displayedProductCodes(body) {
+  const template = productTemplate(body);
+  if (template === 'standard' && Array.isArray(body.formula_codes)) {
+    return rows(body.formula_codes).map(object).flatMap(row => {
+      const code = text(row.code), label = text(row.label);
+      return code ? [label ? {label,code} : {code}] : [];
+    });
+  }
+  // An explicit standard array, even an empty one, never reactivates the old single code.
+  const code = text(template === 'medical' ? body.registration_no : body.formula_no);
+  return code ? [{code}] : [];
+}
+
+/** Cards display the first code and the number of remaining codes, never the whole detail body. */
+function cardCode(body) {
+  const codes = displayedProductCodes(body);
+  return { code:codes[0]?.code || '', extra:Math.max(0,codes.length - 1) };
 }
 
 /** Keep an independent card image ahead of the generated-only thumbnail for older listings. */
@@ -67,45 +84,37 @@ function productCard(item, { mediaUrl, thumbnailUrl, catalogThumbnailUrl }) {
   const variant = square ? thumbnailUrl(body.cover_thumbnail_url) : '';
   const thumbnail = variant === `${square}/thumbnail` ? variant : '';
   return {
-    id: item.id, name: text(body.name,'未命名产品'), short: text(body.short_benefit), image,
+    id: item.id, name: text(body.name,'未命名产品'), short: text(body.short_benefit), image, ...cardCode(body),
     // Returning an empty original for this case lets the image error handler show the placeholder.
     thumbnail: image ? thumbnail : catalogThumbnailUrl(body.catalog_thumbnail_url),
   };
 }
 
-/** Keep the detail cover and up to three original gallery images in published order. */
-function productView(item, mediaUrl) {
-  const body = object(item.body);
-  const gallery = [...new Set(rows(body.detail_asset_urls).map(mediaUrl).filter(Boolean))].slice(0,3);
-  const legacy = gallery.length ? '' : mediaUrl(body.detail_asset_url);
-  return {
-    id: item.id, name: text(body.name,'未命名产品'), short: text(body.short_benefit),
-    image: mediaUrl(body.cover_asset_url), gallery: legacy ? [legacy] : gallery,
-    benefit: text(body.benefit,'—'), ingredients: text(body.ingredients,'—'), highlights: text(body.highlights,'—'),
-    formula: text(body.formula_no), production: text(body.production_status,'待确认'),
-  };
-}
+const DETAIL_FIELDS = {
+  standard: [['benefit','功效'],['ingredients','核心成分'],['highlights','产品亮点'],['codes','配方编号'],['production_status','是否生产过']],
+  medical: [['benefit','功效'],['structure','结构组成'],['applicable_scope','适用范围'],['codes','医疗器械注册证编号'],['dosage_form','剂型']],
+  export: [['benefit','功效'],['codes','配方编码'],['ingredients','核心成分'],['description','产品描述']],
+};
 
-/** Project case categories alongside the single unfiltered entry. */
-function caseHeader(body, mediaUrl) {
-  const allLabel = '精选案例';
-  const tags = [];
-  const keys = new Set();
-  for (const raw of rows(body.filters).map(object)) {
-    const key = text(raw.key), label = text(raw.label);
-    // The published seed may also supply this label for a tag.
-    if (!key || Array.from(key).length > 80 || !label || label === allLabel || keys.has(key)) continue;
-    tags.push({key,label});
-    keys.add(key);
+/** Project each detail template without fetching or showing an unused export cover. */
+function productView(item, { mediaUrl, catalogThumbnailUrl }) {
+  const body = object(item.body);
+  const template = productTemplate(body);
+  let image = '';
+  let squareCover = false;
+  if (template === 'standard') image = mediaUrl(body.cover_asset_url);
+  if (template === 'medical') {
+    const dedicated = mediaUrl(body.detail_cover_asset_url);
+    squareCover = !dedicated;
+    image = dedicated || mediaUrl(body.catalog_image_url) || catalogThumbnailUrl(body.catalog_thumbnail_url);
   }
-  return { image: mediaUrl(body.background_asset_url), title: text(body.title,'品牌案例'), intro: text(body.intro), allLabel, tags };
-}
-
-function caseView(item, mediaUrl) {
-  const body = object(item.body);
-  return { id: item.id, brand: text(body.brand_name,'品牌案例'), name: text(body.product_name),
-    image: mediaUrl(body.image_asset_url), highlight: text(body.highlight), description: text(body.description),
-    series: text(body.series), number: text(body.case_no) };
+  const originals = Array.isArray(body.detail_asset_urls) ? body.detail_asset_urls : [body.detail_asset_url];
+  return {
+    id:item.id, name:text(body.name,'未命名产品'), template, image, squareCover,
+    gallery:[...new Set(originals.map(mediaUrl).filter(Boolean))].slice(0,20),
+    fields:DETAIL_FIELDS[template].map(([key,label]) => ({key,label,value:text(body[key],key === 'production_status' ? '待确认' : '—')})),
+    codes:displayedProductCodes(body).map((entry,index) => ({...entry,key:String(index)})),
+  };
 }
 
 /** Use only published business-contact values; absent fields stay empty. */
@@ -114,4 +123,4 @@ function contactView(body, mediaUrl) {
   return { qr: mediaUrl(contact.qr_asset_url), wechat: text(contact.wechat_id), phone: text(contact.phone), email: text(contact.email) };
 }
 
-module.exports = { inputText, projectCatalog, selectBoard, homeView, catalogCover, productCard, productView, caseHeader, caseView, contactView };
+module.exports = { inputText, projectCatalog, selectBoard, homeView, productCard, productView, displayedProductCodes, cardCode, contactView };

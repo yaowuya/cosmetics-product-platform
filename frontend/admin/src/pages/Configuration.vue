@@ -17,8 +17,14 @@ const groups=computed(()=>slot==='case_header'?rows(body.value.filters):[]);
 const inputs=computed(()=>slot==='catalog_cover'?[['slogan_top','封面主文案（选填）'],['slogan_bottom','封面次文案（选填）']]:slot==='case_header'?[['title','案例页标题'],['intro','标题说明']]:slot==='business_contact'?[['wechat_id','微信号（选填）'],['phone','电话（选填）'],['email','邮箱（选填）']]:[]);
 const singleMedia=computed(()=>slot==='catalog_cover'?['cover_asset_id','目录封面图']:slot==='case_header'?['background_asset_id','案例顶部背景']:slot==='business_contact'?['qr_asset_id','商务二维码']:null);
 const previewSource=ref<'draft'|'live'>('draft');
-const livePaths:Record<string,string>={home_posters:'/',catalog_cover:'/catalog',case_header:'/cases',business_contact:'/contact'};
-const preview=computed(()=>previewSource.value==='live'?(item.value?.live_id?h5Path(livePaths[slot]??''):''):item.value?.draft?h5Path(withQuery('/preview',{id:item.value.id,revision:item.value.revision})):'');
+// 线上版本使用实际访客页面。案例页头仍只提供编辑预览。
+const liveVisitorPath=new Map([
+  ['home_posters','/hot-new'],['catalog_cover','/catalog'],['business_contact','/contact'],
+]).get(slot);
+const preview=computed(()=>{
+  if(previewSource.value==='live')return item.value?.live_id&&liveVisitorPath?h5Path(liveVisitorPath):'';
+  return item.value?.draft?h5Path(withQuery('/preview',{id:item.value.id,revision:item.value.revision})):'';
+});
 function set(field:string,event:Event){body.value[field]=(event.currentTarget as HTMLInputElement).value;}
 function refresh(){if(slots.some(entry=>entry[0]===slot))return load(apiPath);error.value='该页面配置不存在。';}
 function changeList(list:Body[]){if(slot==='home_posters')body.value.poster_asset_ids=list.map(row=>text(row.id)).filter(Boolean);else body.value.cards=list;}
@@ -34,6 +40,7 @@ async function reset(){if(!dirty.value||globalThis.confirm('丢弃当前修改�
 onMounted(refresh);
 </script>
 <template>
+ <div class="admin-configuration" :data-slot="slot">
  <header class="page-head"><div><h1>{{display}}</h1><p class="muted">只更新这个展示位置。保存不会直接改变线上页面。</p></div></header>
  <p v-if="note" class="notice" role="status">{{note}}</p><p v-if="error" class="inline-error" role="alert">{{error}} <button type="button" class="btn link" @click="reset">{{conflict?'核对最新修订':'重试'}}</button></p>
  <div v-if="item" class="config-tabs"><nav class="seg"><button v-for="[key,title] in [['edit','资料维护'],['release','发布检查'],['history','版本记录']]" :key="key" type="button" :aria-pressed="tab===key" @click="tab=key">{{title}}</button></nav><button class="btn primary" type="button" :disabled="busy" @click="save()">保存草稿</button></div>
@@ -43,8 +50,16 @@ onMounted(refresh);
   <label v-if="singleMedia" class="field">{{singleMedia[1]}}<div class="media-row"><img v-if="draftImage(item,body[singleMedia[0]],pending)" :src="draftImage(item,body[singleMedia[0]],pending)" :alt="singleMedia[1]"><span v-else class="muted">未设置</span><input type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" @change="choose($event,id=>body[singleMedia![0]]=id)"><button v-if="body[singleMedia[0]]" type="button" class="btn" @click.prevent="delete body[singleMedia[0]]">移除</button></div></label>
   <template v-if="slot==='home_posters'"><h3>海报顺序</h3><p v-if="!multi.length" class="empty">还没有图片。</p><div v-for="(entry,index) in multi" :key="`${text(entry.id)}:${index}`" class="media-row"><img v-if="draftImage(item,entry.id,pending)" :src="draftImage(item,entry.id,pending)" alt="配置图片"><div class="toolbar"><button type="button" class="btn" :disabled="index===0" @click="move(index,-1)">上移</button><button type="button" class="btn" :disabled="index===multi.length-1" @click="move(index,1)">下移</button><button type="button" class="btn" @click="remove(index)">移除</button></div></div><label class="field">添加海报<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" @change="addImage"></label></template>
   <template v-if="slot==='case_header'"><h3>案例分类</h3><div v-for="(entry,index) in groups" :key="text(entry.key)" class="list-line"><span>{{text(entry.label)}} <small>{{text(entry.key)}}</small></span><button type="button" class="btn" @click="body.filters=groups.filter((_,i)=>i!==index)">移除</button></div><div class="toolbar"><input v-model="keyInput" aria-label="分类标识" placeholder="分类标识"><input v-model="labelInput" aria-label="分类显示名称" placeholder="显示名称"><button type="button" class="btn" @click="addTag">新增分类</button></div></template>
- </section><aside class="preview-panel stack"><h2>H5 预览</h2><div class="seg" aria-label="预览来源"><button type="button" :aria-pressed="previewSource==='draft'" @click="previewSource='draft'">编辑预览</button><button type="button" :aria-pressed="previewSource==='live'" :disabled="!item?.live_id" @click="previewSource='live'">线上版本</button></div><p v-if="dirty" class="muted">仅预览已保存的草稿。</p><iframe v-if="preview" :key="preview" :src="preview" :title="previewSource==='live'?'线上 H5':'当前页面配置的草稿预览'" referrerpolicy="no-referrer"></iframe><p v-else class="empty">先保存草稿，再预览页面。</p></aside></div>
+ </section><aside class="preview-panel stack">
+  <h2>H5 预览</h2>
+  <div class="seg" aria-label="预览来源"><button type="button" :aria-pressed="previewSource==='draft'" @click="previewSource='draft'">编辑预览</button><button v-if="liveVisitorPath" type="button" :aria-pressed="previewSource==='live'" :disabled="!item.live_id" @click="previewSource='live'">线上版本</button></div>
+  <p v-if="previewSource==='live'" class="muted">线上页面需要访客账号，请在 H5 中登录。</p>
+  <p v-else-if="dirty" class="muted">仅预览已保存的草稿。</p>
+  <iframe v-if="preview" :key="preview" :src="preview" :title="previewSource==='live'?'线上 H5':'当前页面配置的草稿预览'" referrerpolicy="no-referrer"></iframe>
+  <p v-else class="empty">{{previewSource==='live'?'页面发布后可在此查看。':'先保存草稿，再预览页面。'}}</p>
+ </aside></div>
  <Release v-if="item&&tab==='release'" :item="item" :dirty="dirty" @changed="refresh" />
  <History v-if="item&&tab==='history'" :item="item" @restored="entry=>{accept(entry);tab='edit';note='历史已恢复为草稿，线上版本未改变。'}" />
+ </div>
 </template>
 <style scoped>.config-tabs{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.config-tabs .seg{margin-bottom:15px}</style>

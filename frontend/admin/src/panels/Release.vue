@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ApiError, message, text, type Issue, type Item, type Receipt, type ReleaseCheck } from '../../../shared/contracts.ts';
+import { ApiError, message, text, type Body, type Issue, type Item, type Receipt, type ReleaseCheck } from '../../../shared/contracts.ts';
+import { getFormulaCodes, getProductTemplate } from '../../../shared/product-presentation.ts';
 import { ambiguous, newAttempt, publishAttempt, reconcileAttempt, releaseFieldLabel, type Attempt } from '../batch.ts';
 import { account, request } from '../session.ts';
+import { formatFormulaCode, productCoverField, productTemplateLabels } from '../pages/item-fields.ts';
 
 const props=defineProps<{item:Item;dirty?:boolean;direct?:boolean;title?:string}>();
 const emit=defineEmits<{changed:[];cancel:[];published:[receipt:Receipt]}>();
@@ -18,9 +20,26 @@ const sameOwner = computed(() => !props.direct || attemptOwner.value === account
 const mayRecover = computed(() => Boolean(sameOwner.value && account.value?.can_publish));
 const canRecover = computed(() => Boolean(attempt.value && !busy.value && mayRecover.value));
 watch(()=>[props.item.id,props.item.revision],()=>{report.value=null;if(!unknown.value&&!busy.value)attempt.value=null;});
-const diff=computed(()=>[...new Set([...Object.keys(props.item.live??{}),...Object.keys(props.item.draft??{})])].filter(key=>JSON.stringify(props.item.live?.[key])!==JSON.stringify(props.item.draft?.[key])));
-function valueOf(value:unknown):string {
+function comparisonBody(body:Body|null):Body {
+  if(!body||props.item.kind!=='product')return body??{};
+  // 对照同一展示位置的封面，保留字段不会进入任何一列。
+  const {detail_cover_asset_id:_,...visible}=body;
+  return {...visible,cover_asset_id:body[productCoverField(getProductTemplate(body))]};
+}
+const diff=computed(()=>{
+  const {kind}=props.item;
+  const draft=comparisonBody(props.item.draft),live=comparisonBody(props.item.live);
+  const template=getProductTemplate(draft);
+  const keys=new Set([...Object.keys(live),...Object.keys(draft)]);
+  if(kind==='product'&&template!=='standard')keys.delete('formula_codes');
+  if(kind==='product'&&template==='medical')keys.delete('formula_no');
+  return [...keys].filter(key=>JSON.stringify(live[key])!==JSON.stringify(draft[key]))
+    .map(key=>({key,live:live[key],draft:draft[key]}));
+});
+function valueOf(key:string,value:unknown):string {
   if(value==null||value==='')return '未设置';
+  if(key==='product_template')return productTemplateLabels[getProductTemplate({product_template:value})];
+  if(key==='formula_codes')return getFormulaCodes({formula_codes:value}).map(formatFormulaCode).join('\n')||'无';
   if(Array.isArray(value))return value.map(row=>typeof row==='object'&&row!==null?row.name??row.title??row.label??row.id??'条目':String(row)).join('、')||'无';
   return typeof value==='boolean'?(value?'是':'否'):String(value);
 }
@@ -105,7 +124,7 @@ async function commit(){
   <template v-else>
    <div class="section-head"><h2>发布检查</h2><span class="pill">修订 {{ item.revision }}</span></div>
    <p v-if="!item.draft" class="muted">当前没有待发布草稿。</p><p v-else-if="dirty" class="muted">先保存未提交的修改，再检查此版本。</p>
-   <div v-if="diff.length && item.draft" class="release-diff"><table><caption>线上与草稿的差异</caption><thead><tr><th>字段</th><th>线上版本</th><th>待发布草稿</th></tr></thead><tbody><tr v-for="key in diff" :key="key"><th scope="row">{{releaseFieldLabel(key)}}</th><td>{{valueOf(item.live?.[key])}}</td><td>{{valueOf(item.draft?.[key])}}</td></tr></tbody></table></div>
+   <div v-if="diff.length && item.draft" class="release-diff"><table><caption>线上与草稿的差异</caption><thead><tr><th>字段</th><th>线上版本</th><th>待发布草稿</th></tr></thead><tbody><tr v-for="{key,live,draft} in diff" :key="key"><th scope="row">{{releaseFieldLabel(key)}}</th><td>{{valueOf(key,live)}}</td><td>{{valueOf(key,draft)}}</td></tr></tbody></table></div>
   </template>
   <div v-if="error" role="alert" class="inline-error">
    {{ error }}

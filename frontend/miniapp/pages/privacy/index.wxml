@@ -1,0 +1,20 @@
+<view class="terms">
+  <text class="terms-title">隐私政策</text>
+  <text>在你勾选同意并点击登录之前，本小程序不会提交你填写的手机号和密码。</text>
+  <view class="terms-section">
+    <text class="terms-heading">收集的信息</text>
+    <text>手机号：作为企业管理员发放的访问账号。六位数字密码：只用于核验这次登录。</text>
+  </view>
+  <view class="terms-section">
+    <text class="terms-heading">使用目的</text>
+    <text>确认你是已授权的访问者，以便展示已发布的产品目录。不用于广告或营销推送，也不向第三方出售。</text>
+  </view>
+  <view class="terms-section">
+    <text class="terms-heading">使用方式</text>
+    <text>你主动填写并点击登录后，手机号和密码通过 HTTPS 发送到企业服务器。服务器只保存不可逆的加盐哈希，不保存明文密码。核验通过后，本机保存访问凭证，有效期最长 48 小时。</text>
+  </view>
+  <view class="terms-section">
+    <text class="terms-heading">保存和删除</text>
+    <text>退出登录、会话到期，或管理员停用账号、重置密码后，访问凭证失效。如需停用账号，请联系发放账号的管理员。</text>
+  </view>
+</view>

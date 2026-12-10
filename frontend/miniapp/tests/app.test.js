@@ -22,36 +22,51 @@ test('native tabs ship local PNG icons for both selection states', () => {
 
 test('product details eagerly display the cover and lazily load each original gallery image', () => {
   const template = read('pages/product/index.wxml');
-  const cover = template.match(/<image\b[^>]+src="\{\{detail\.image\}\}"[^>]*>/)?.[0] || '';
-  const longImage = template.match(/<image\b[^>]+src="\{\{item\}\}"[^>]*>/)?.[0] || '';
+  const cover = template.match(/<access-image\b[^>]+source="\{\{detail\.image\}\}"[^>]*>/)?.[0] || '';
+  const longImage = template.match(/<access-image\b[^>]+source="\{\{item\}\}"[^>]*>/)?.[0] || '';
   assert.ok(cover);
   assert.doesNotMatch(cover,/\blazy-load\b/);
   assert.match(template,/wx:for="\{\{detail\.gallery\}\}"/);
-  assert.match(longImage,/\blazy-load="\{\{true\}\}"/);
+  assert.match(longImage,/\blazy="\{\{true\}\}"/);
   assert.match(longImage,/\bmode="widthFix"/);
+});
+
+test('local and original images are not forced through the webp decoder', () => {
+  const markup = read('components/access-image/index.wxml');
+  assert.match(markup, /webp="\{\{webp\}\}"/);
+  const { imageUsesWebp } = require(resolve(root, 'lib/image-format.js'));
+  const origin = 'https://reader.example.cn';
+  assert.equal(imageUsesWebp('/assets/catalog/droplets.png'), false);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9`), false);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9/thumbnail`), true);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9/catalog-thumbnail`), true);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9/display-thumbnail`), true);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9/thumbnail/extra`), false);
 });
 
 test('catalog renders both directory image variants as white square contain', () => {
   const template = read('pages/catalog/index.wxml');
   for (const source of ['thumbnail','image']) {
-    const binding = `src="{{item.${source}}}"`;
-    const image = template.match(/<image\b[^>]+class="product-thumb"[^>]*>/g)?.find(tag => tag.includes(binding)) || '';
+    const binding = `source="{{item.${source}}}"`;
+    const image = template.match(/<access-image\b[^>]+class="product-thumb"[^>]*>/g)?.find(tag => tag.includes(binding)) || '';
     assert.match(image,/\bmode="aspectFit"/);
   }
-  assert.match(read('pages/catalog/index.wxss'),/image\.product-thumb\s*\{[^}]*background:\s*#fff\b/);
+  assert.match(read('pages/catalog/index.wxss'),/access-image\.product-thumb\s*\{[^}]*background:\s*#fff\b/);
 });
 
-test('project imports as six native pages with four tab entries, without package dependencies', () => {
+test('project imports as eight native pages with four tab entries, without package dependencies', () => {
   const config = json('project.config.example.json');
   assert.equal(config.appid,'touristappid');
   assert.equal(config.compileType,'miniprogram');
   assert.equal(config.miniprogramRoot,'./');
   assert.equal(config.setting.urlCheck,true);
+  assert.equal(config.setting.minified,true);
   assert.deepEqual(Object.keys(json('package.json').dependencies || {}),[]);
   const app = json('app.json');
-  assert.deepEqual(app.pages.map(route=>route.split('/')[1]),['home','catalog','product','cases','case','contact']);
-  assert.deepEqual(app.tabBar.list.map(item=>item.text),['首页','产品目录','品牌案例','联系我们']);
-  assert.deepEqual(app.tabBar.list.map(item=>item.pagePath),[app.pages[0],app.pages[1],app.pages[3],app.pages[5]]);
+  assert.equal(app.lazyCodeLoading,'requiredComponents');
+  assert.deepEqual(app.tabBar.list.map(item=>item.text),['首页','热门新品','产品目录','联系我们']);
+  assert.deepEqual(app.tabBar.list.map(item=>item.pagePath),['home','hot-new','catalog','contact'].map(name=>`pages/${name}/index`));
+  assert.deepEqual(app.pages.map(route=>route.split('/')[1]),['home','hot-new','catalog','product','cases','case','contact','login','agreement','privacy']);
   for (const route of app.pages) {
     assert.equal(existsSync(resolve(root,`${route}.js`)),true,route);
     assert.equal(existsSync(resolve(root,`${route}.wxss`)),true,route);

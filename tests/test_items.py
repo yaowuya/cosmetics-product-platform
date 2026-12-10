@@ -49,6 +49,30 @@ def test_draft_and_lists(mysql_engine, monkeypatch, product_draft_body):
             assert listing["total"] == 1 and listing["items"][0]["id"] == product["id"]
             assert editor.get("/api/admin/products", params={"node_id": str(nodes[1])}).json()["total"] == 1
             assert editor.get("/api/admin/cases", params={"q": "独立品牌"}).json()["total"] == 1
+            entries = [{"label": "油相", "code": "FP-FIRST"}, {"code": "FP_%_SECOND"}]
+            multi = editor.post("/api/admin/products", headers=headers,
+                                json={"body": {**body, "name": "多配方护肤", "formula_codes": entries},
+                                      "place_ids": list(map(str, nodes))})
+            assert multi.status_code == 201
+            created.append(int(multi.json()["id"]))
+            matches = editor.get("/api/admin/products", params={"q": "fp_%_second"}).json()
+            assert matches["total"] == 1 and matches["items"][0]["id"] == multi.json()["id"]
+            assert matches["items"][0]["summary"]["formula_codes"] == entries
+            assert editor.get("/api/admin/products", params={"q": "fp_Q_SECOND"}).json()["total"] == 0
+
+            partial = editor.post("/api/admin/products", headers=headers,
+                                  json={"body": {"name": "二类草稿", "product_template": "medical", "detail_asset_ids": []}})
+            assert partial.status_code == 201
+            draft = partial.json()
+            created.append(int(draft["id"]))
+            assert draft["draft"]["detail_asset_ids"] == [] and draft["live"] is None
+            partial = editor.put(f"/api/admin/items/{draft['id']}/draft", headers=headers,
+                                 json={"expected_revision": draft["revision"],
+                                       "body": {**draft["draft"], "registration_no": "MED-BACKEND-001"}})
+            assert partial.status_code == 200
+            matches = editor.get("/api/admin/products", params={"q": "MED-BACKEND-001"}).json()
+            assert matches["items"][0]["summary"]["registration_no"] == "MED-BACKEND-001"
+
             item_path = f"/api/admin/items/{product['id']}"
             save = {"expected_revision": product["revision"], "body": {**body, "name": "补写功效", "detail_asset_id": "  "},
                     "place_ids": product["place_ids"]}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
+import {randomInt} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
 const requireModule=createRequire(import.meta.url);
@@ -40,6 +41,8 @@ export async function createHarness(stage,directory) {
     block(reason){throw Object.assign(new Error(reason),{blocked:true});},require(condition,reason){if(!condition)this.block(reason);}
   };
   h.require=h.require.bind(h);
+  /** Generate a synthetic login for this disposable site's account form. */
+  h.visitorPhone=()=>`1${randomInt(3_000_000_000,10_000_000_000)}`;
   function redact(text){let s=String(text).replace(/\x1B\[[0-9;]*m/g,'');for(const a of Object.values(actors))for(const v of [a.temporary,a.password])if(v)s=s.split(v).join('[private]');return s.slice(0,1050);}
   h.runCase=async(id,fn)=>{
     assert.match(id,/^[A-Za-z0-9_-]+$/);const from=events.length,start=new Date().toISOString(),count=errors.length;
@@ -66,6 +69,47 @@ export async function createHarness(stage,directory) {
     const page=h.A=await h.newPage('A');await h.open(page,'/admin/accounts');await button(page,'开通账号').click();await field(page,'登录名').fill(a.login);await field(page,'临时密码').fill(a.temporary);await field(page,'内容编辑').check();await field(page,'发布').check();await h.observe(page,'POST','/api/admin/accounts',()=>button(page,'确认开通').click(),201);return h.newPage(role);
   };
   h.firstAccounts=async()=>{h.A=await h.newPage('A');await h.open(h.A,'/admin/accounts');await h.A.getByText(actors.A.login,{exact:true}).waitFor();for(const role of ['E','P']){const a=actors[role];if(await h.A.getByText(a.login,{exact:true}).count())continue;await button(h.A,'开通账号').click();await field(h.A,'登录名').fill(a.login);await field(h.A,'临时密码').fill(a.temporary);await field(h.A,'内容编辑').check();if(role==='P')await field(h.A,'发布').check();await h.observe(h.A,'POST','/api/admin/accounts',()=>button(h.A,'确认开通').click(),201);await h.A.getByText(a.login,{exact:true}).waitFor();}await h.roles();};
+
+  /** Use the real manager page and keep the once-issued password in process memory. */
+  h.issueVisitor=async (login,password)=>{
+    h.A ||= await h.newPage('A');
+    await h.open(h.A,'/admin/visitor-accounts');
+    await button(h.A,'开通访问账号').click();
+    const form=h.A.getByRole('dialog',{name:'开通访问账号'});
+    await field(form,'访问账号').focus();
+    await h.A.keyboard.insertText(login);
+    if(password){await form.getByRole('radio',{name:'手动填写'}).check();await field(form,'六位数字密码').fill(password);}
+    const response=await h.observe(h.A,'POST','/api/admin/visitor-accounts',()=>button(form,'确认开通').click(),201);
+    const {id,enabled,login:storedLogin}=await response.json();
+    const result=h.A.getByRole('dialog',{name:'本次访问密码'});
+    const pin=(await result.locator('.issued-pin').textContent())?.trim();
+    assert.ok(/^[0-9]{6}$/.test(pin||''),'Expected a six-digit visitor PIN');
+    await button(result,'完成').click();
+    return {id,login:storedLogin,pin,enabled};
+  };
+
+  /** Find the issued visitor in the manager UI and verify the resulting state. */
+  h.enableVisitor=async (visitor,enabled)=>{
+    await h.open(h.A,'/admin/visitor-accounts');
+    const row=h.A.getByRole('row').filter({has:h.A.getByText(visitor.login,{exact:true})});
+    await row.waitFor();
+    const toggle=button(row,enabled?'启用':'停用');
+    if(await toggle.count()===0){await row.getByText(enabled?'已启用':'已停用',{exact:true}).waitFor();return;}
+    const changed=await h.observe(h.A,'PATCH',`/api/admin/visitor-accounts/${visitor.id}`,()=>toggle.click(),200);
+    assert.equal((await changed.json()).enabled,enabled);
+    await row.getByText(enabled?'已启用':'已停用',{exact:true}).waitFor();
+  };
+
+  /** Authenticate an independent browser visitor through the published login form. */
+  h.loginVisitor=async (page,visitor,target='/catalog',status=200)=>{
+    await h.open(page,target);
+    await page.getByRole('textbox',{name:'访问账号'}).waitFor();
+    await field(page,'访问账号').fill(visitor.login);
+    await field(page,'访问密码').fill(visitor.pin);
+    await h.observe(page,'POST','/api/public/access/login',()=>button(page,'登录').click(),status);
+    if(status===200)await page.waitForURL(base+target);
+    else await page.getByRole('alert').waitFor();
+  };
   h.upload=async(page,selector,file)=>{assert.ok(file&&path.dirname(fs.realpathSync(file))===fs.realpathSync(path.join(box,'assets')));const input=typeof selector==='number'?page.locator('input[type=file]').nth(selector):selector;const result=await h.observe(page,'POST','/api/admin/media',()=>input.setInputFiles(file),201);await page.waitForFunction(()=>!document.querySelector('input[type=file]:disabled'));return result.json();};
   h.save=async page=>(await h.observe(page,'PUT',/\/draft$/,()=>button(page,'保存草稿').first().click())).json();
   h.check=async(page,address)=>{await h.open(page,address);const tab=page.locator('nav.seg');await button(tab,'发布检查').click();return (await h.observe(page,'POST',/\/check$/,()=>button(page,'检查发布').click())).json();};
@@ -102,7 +146,8 @@ export async function createHarness(stage,directory) {
           await row.locator(depth===chain.length-1?'label.el-checkbox':'.el-cascader-node__label').click();
         }
       }
-      await dialog.getByRole('heading',{name:'展示位置',exact:true}).click();
+      // 板块靠下时级联菜单会盖住表单标题；点弹窗/抽屉标题关闭菜单，避免误关表单。
+      await dialog.locator('.el-dialog__title, .el-drawer__title').first().click();
     }
     const save=button(dialog.locator('footer'),'保存');
     if(o.omitLong){
