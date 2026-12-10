@@ -3,7 +3,7 @@ const RETRY_DELAY_MS = 1000;
 
 function retryable(error) {
   return error.kind === 'network' || error.kind === 'contract'
-    || (error.kind === 'http' && error.status !== 404 && error.status !== 410);
+    || (error.kind === 'http' && ![401, 404, 410].includes(error.status));
 }
 
 /** 每个页面实例只给本轮打开所需的首批读取重试；同一次打开可以分阶段获取不同资源。 */

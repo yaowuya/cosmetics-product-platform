@@ -28,6 +28,17 @@ function styleOf(className) {
   return styles.match(new RegExp(`^\\.${className}\\s*\\{([^}]+)\\}`, 'm'))?.[1] || '';
 }
 
+test('agreement text wraps beside a small checkbox, not under it', () => {
+  assert.match(markup, /微肽生物/);
+  assert.doesNotMatch(markup, /登录查看产品目录|CATALOG ACCESS/);
+  assert.match(markup, /<view class="access-check \{\{agreed \? 'access-check-on' : ''\}\}"[\s\S]*bindtap="toggleAgree" \/>\s*<view class="access-consent-copy">/);
+  assert.match(styleOf('access-consent'), /display:\s*flex/);
+  assert.match(styleOf('access-consent'), /align-items:\s*flex-start/);
+  assert.match(styleOf('access-check'), /width:\s*14px/);
+  assert.match(styleOf('access-check'), /height:\s*14px/);
+  assert.match(styleOf('access-consent-copy'), /flex:\s*1/);
+});
+
 test('login wraps the native submit form in a white block card', () => {
   assert.match(markup, /<view class="access-card">\s*<form bindsubmit="submit">[\s\S]+<button\b[^>]*form-type="submit"[^>]*>[\s\S]+<\/form>\s*<\/view>/);
   const card = styleOf('access-card');

@@ -1,34 +1,76 @@
 <block wx:if="{{visitorLoaded}}">
-<view class="home {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}" bindtouchstart="onTouchStart" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd">
-  <block wx:if="{{phase === 'ready' && posters.length}}">
-    <swiper class="poster-track" current="{{current}}" circular="{{posters.length > 1}}" bindchange="onSlideChange">
-      <swiper-item wx:for="{{posters}}" wx:key="*this">
-        <scroll-view class="poster-scroll" scroll-y bindscroll="onPosterScroll" data-src="{{item}}" data-version="{{posterVersion}}">
-          <access-image wx:if="{{mountedPosters[item]}}" class="poster-image" mode="widthFix" source="{{item}}" label="企业产品海报，第 {{index + 1}} 张"
-            bindload="onPosterLoad" binderror="onPosterError" data-src="{{item}}" data-version="{{posterVersion}}" />
-        </scroll-view>
-      </swiper-item>
-    </swiper>
-    <scroll-view wx:if="{{posters.length > 1}}" class="poster-dots" scroll-x aria-label="海报翻页">
-      <view class="poster-dot-list">
-        <button wx:for="{{posters}}" wx:key="*this" class="poster-dot {{index === current ? 'poster-dot-active' : ''}}"
-          data-index="{{index}}" bindtap="selectPoster"
-          aria-label="{{index === current ? '正在查看' : '查看'}}第 {{index + 1}} 张海报">
-          <view class="poster-dot-mark" />
-        </button>
+<view class="home-page {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
+  <view class="home-hero">
+    <view class="home-hero-copy">
+      <view class="home-hero-title">
+        <text wx:for="{{hero.titleLines}}" wx:key="*this">{{item}}</text>
       </view>
-    </scroll-view>
-  </block>
-  <view wx:elif="{{phase === 'loading'}}" class="notice">正在加载海报…</view>
-  <view wx:elif="{{phase === 'error'}}" class="notice">
-    <view class="notice-title">海报加载失败</view>
-    <text wx:if="{{message}}">{{message}}</text>
-    <button class="soft-button" bindtap="retry">重试</button>
+      <text class="home-hero-subtitle">{{hero.subtitle}}</text>
+    </view>
+    <view class="home-hero-media">
+      <image class="home-hero-image" src="{{hero.image}}" mode="widthFix" aria-label="{{hero.imageAlt}}" />
+    </view>
   </view>
-  <view wx:else class="notice">
-    <view class="notice-title">暂无展示海报</view>
-    <button class="soft-button" bindtap="retry">重新加载</button>
+
+  <view class="home-metrics">
+    <view wx:for="{{metrics}}" wx:key="label" class="home-metric">
+      <text class="home-metric-value">{{item.value}}</text>
+      <text class="home-metric-label">{{item.label}}</text>
+    </view>
+  </view>
+
+  <view class="home-bases">
+    <view class="home-section-head">
+      <view class="home-base-heading">
+        <text class="home-section-heading">微肽集团</text>
+        <text class="home-section-en">WEITAI GROUP</text>
+      </view>
+      <text class="home-pill">4 大基地</text>
+    </view>
+    <view class="home-bases-grid">
+      <view wx:for="{{bases}}" wx:key="name" class="home-base-card">
+        <image class="home-base-image" src="{{item.image}}" mode="aspectFill" lazy-load="{{true}}"
+          aria-label="{{item.name}} — {{item.address}}" />
+        <view class="home-base-copy">
+          <text class="home-base-name">{{item.name}}</text>
+          <text class="home-base-address">{{item.address}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="home-lines">
+    <view class="home-section-head">
+      <text class="home-section-heading">四大品类</text>
+      <button class="home-all-lines" bindtap="onOpenCatalog">全部品类</button>
+    </view>
+    <button wx:for="{{productLines}}" wx:key="board" class="home-line-card" hover-class="home-line-pressed"
+      data-board="{{item.board}}" bindtap="onOpenCatalog">
+      <view class="home-line-icon home-line-icon-{{item.tone}}" aria-hidden="true">
+        <image src="{{item.icon}}" mode="aspectFit" />
+      </view>
+      <view class="home-line-copy">
+        <text class="home-line-name">{{item.name}}</text>
+        <text class="home-line-description">{{item.description}}</text>
+      </view>
+      <view class="home-line-arrow" aria-hidden="true" />
+    </button>
+  </view>
+
+  <view class="home-brands">
+    <view class="home-section-head"><text class="home-section-heading">部分合作品牌</text></view>
+    <view class="home-brand-wall">
+      <view wx:for="{{brandRows}}" wx:for-item="row" wx:key="key"
+        class="home-brand-row {{row.brands.length === 4 ? 'home-brand-row-compact' : ''}}">
+        <view wx:for="{{row.brands}}" wx:for-item="brand" wx:key="image" class="home-brand-cell">
+          <image src="{{brand.image}}" mode="aspectFit" lazy-load="{{true}}" aria-label="{{brand.alt}}" />
+        </view>
+      </view>
+    </view>
   </view>
 </view>
 </block>
-<include src="../../lib/visitor-feedback.wxml" />
+<view wx:if="{{!visitorReady}}" class="notice visitor-checking">
+  <text>{{visitorMessage || '正在确认访问权限…'}}</text>
+  <button wx:if="{{visitorMessage}}" class="soft-button" bindtap="onVisitorRetry">重试</button>
+</view>

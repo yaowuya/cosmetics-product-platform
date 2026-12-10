@@ -1,8 +1,9 @@
-/** Validate the published JSON projection and keep media references relative until download. */
-const { getVisitorAccess, validId, mediaPath } = require('./visitor-access');
+/** Map the published projection through the native visitor's authenticated transport. */
+const { getVisitorAccess, validId } = require('./visitor-access');
 const { createOpeningRetry } = require('./opening-retry');
 const PAGES = ['home', 'catalog', 'cases', 'contact'];
 const PAGE_SIZE = 20;
+const MEDIA_PREFIX = '/api/public/media/';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -31,14 +32,16 @@ function createPublicApi({ request, origin }) {
     return new Promise((resolve, reject) => {
       try {
         request({
-          path: '/api/public' + path,
+          url: origin + '/api/public' + path,
+          method: 'GET', dataType: 'json', timeout: 12000,
+          header: { Accept: 'application/json' },
           success({ statusCode, data }) {
             if (statusCode === 404 && missingMeansAbsent) reject(problem('missing', statusCode));
             else if (statusCode !== 200) reject(problem('http', statusCode));
             else if (!record(data)) reject(problem('contract'));
             else resolve(data);
           },
-          fail(error) { reject(error?.kind ? error : problem('network')); },
+          fail(error) { reject(error?.kind === 'cancelled' ? error : problem('network')); },
         });
       } catch (_) {
         reject(problem('network'));
@@ -91,21 +94,31 @@ function createPublicApi({ request, origin }) {
   }
 
   function mediaUrl(path) {
-    return origin ? mediaPath(path, '') : '';
+    return origin && typeof path === 'string' && path.startsWith(MEDIA_PREFIX) && validId(path.slice(MEDIA_PREFIX.length))
+      ? origin + path : '';
   }
 
-  /** Keep a display variant only if it belongs to that same published original. */
+  /** Accept a variant only on the configured origin and its exact canonical route. */
+  function variantUrl(value, suffix) {
+    if (!origin || typeof value !== 'string') return '';
+    const path = value.startsWith(origin) ? value.slice(origin.length) : value;
+    if (!path.startsWith(MEDIA_PREFIX) || !path.endsWith(suffix)) return '';
+    const id = path.slice(MEDIA_PREFIX.length, -suffix.length);
+    return validId(id) ? origin + path : '';
+  }
+
   function displayImage(originalPath, variantPath) {
     const original = mediaUrl(originalPath);
-    return original && variantPath === `${original}/display-thumbnail` ? variantPath : original;
+    const variant = variantUrl(variantPath, '/display-thumbnail');
+    return original && variant === `${original}/display-thumbnail` ? variant : original;
   }
 
   return { opening, page, catalog, products, cases, product: id => detail('products', id), case: id => detail('cases', id), mediaUrl, displayImage,
-    thumbnailUrl: path => origin ? mediaPath(path, 'thumbnail') : '',
-    catalogThumbnailUrl: path => origin ? mediaPath(path, 'catalog-thumbnail') : '' };
+    thumbnailUrl: value => variantUrl(value, '/thumbnail'),
+    catalogThumbnailUrl: value => variantUrl(value, '/catalog-thumbnail') };
 }
 
-/** Bind published reads to the same visitor transport that verified the current page. */
+/** Bind the JSON projection to this installation's authenticated visitor transport. */
 function pageApi(platform) {
   const access = getVisitorAccess(platform);
   return createPublicApi({ origin: access.origin, request: access.read });

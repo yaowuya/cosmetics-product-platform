@@ -469,7 +469,7 @@ async function verify() {
     // 编辑会话单独打开访客页时仍须经过访客身份校验。
     for (const [address, route, ready] of targets) {
       const live = await openLiveSitePreview(h.E, address, route);
-      await live.getByRole('heading', { name: '登录查看产品目录', exact: true }).waitFor();
+      await live.getByRole('textbox', { name: '访问账号', exact: true }).waitFor();
       assert.equal(await live.locator(ready).count(), 0);
     }
 

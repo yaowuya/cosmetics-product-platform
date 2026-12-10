@@ -1,9 +1,11 @@
-/** Published product directory; the Tab instance owns independent in-memory views per board. */
 const { guardVisitorPage } = require('../../lib/visitor-access');
+/** Published product directory; the Tab instance owns independent in-memory views per board. */
 const { pageApi } = require('../../lib/public-api');
-const { projectCatalog, selectBoard, inputText, catalogCover, productCard } = require('../../lib/model');
+const { projectCatalog, selectBoard, inputText, productCard, cardCode } = require('../../lib/model');
 const { createPaging } = require('../../lib/paging');
-const { afterFirstShow, detailUrl } = require('../../lib/page-feedback');
+const { detailUrl } = require('../../lib/page-feedback');
+const { createCardCodeReader } = require('../../lib/card-codes');
+const { takeCatalogBoard } = require('../../lib/catalog-entry');
 
 // Native image assets mirror the H5 board marks for the five standard names.
 const BOARD_ICON_FILES = new Map([
@@ -15,10 +17,18 @@ function defaultBoardIcon(name) {
   return `/assets/catalog/${BOARD_ICON_FILES.get(name) || 'briefcase'}.png`;
 }
 
+function boardPresentation(name) {
+  return {
+    showCardCodes:name !== '护肤' && name !== '冻干',
+    searchLabel:name === '二类' ? '搜索产品或医疗器械注册证编号' : '搜索产品或配方编号',
+  };
+}
+
 Page(guardVisitorPage('/pages/catalog/index', {
   data: {
-    configPhase:'loading', configMessage:'', cover:{}, coverFailed:false,
+    configPhase:'loading', configMessage:'',
     imageVersion:0, failedThumbnails:{}, broken:{},
+    showCardCodes:false, cardCodes:{}, searchLabel:'搜索产品或配方编号',
     board:'', boards:[], category:'', categories:[], fine:'', fineChoices:[], count:0,
     q:'', searchActive:false, items:[], total:0, page:0, phase:'idle', hasMore:false,
     leftTop:0, rightTop:0, refreshing:false,
@@ -29,46 +39,74 @@ Page(guardVisitorPage('/pages/catalog/index', {
     this._views = new Map();
     this._scroll = {left:0,right:0};
     this._bootVersion = 0;
+    this._codeVersion = 0;
+    this._shown = false;
     this._scrollVersions = {left:0,right:0};
+    this._codeReader = createCardCodeReader(async id => cardCode((await this._api.product(id)).body));
     this._paging = createPaging({
       load: async (filter,page) => {
         const result = await this._api.products(filter,page);
         return { ...result, items:result.items.map(item => productCard(item,this._api)) };
       },
-      render: state => {
+      render: (state,revalidated) => {
+        const codeView = revalidated ? this.nextCodeView() : {};
+        const codeVersion = this._codeVersion;
         const {imageVersion} = this.data;
         // Bind the generation to each native node so reusing the same product ID cannot relabel an old request.
         const items = state.items.map(item => ({...item,imageVersion,imageKey:`${imageVersion}:${item.id}`}));
-        this.setData({...state,items});
+        this.setData({...state,items,...codeView},() => this.observeCardCodes(codeVersion));
       },
     });
-    this._refreshOnShow = afterFirstShow(() => this.revalidateDirectory());
     return this._api.opening.run(() => this.loadDirectory());
   },
 
-  onShow() { return this._refreshOnShow(); },
+  onShow() {
+    const firstShow = !this._shown;
+    this._shown = true;
+    this._visible = true;
+    this._requestedBoard = takeCatalogBoard();
+    if (this.data.configPhase === 'ready' && this._requestedBoard) {
+      const target = this.data.boards.find(item => item.name === this._requestedBoard);
+      if (target) {
+        this._requestedBoard = '';
+        // A home card starts the board at its default category, even when this tab was mounted.
+        if (this.data.board && this.data.board !== target.id) this.saveCurrentView();
+        this._views.delete(target.id);
+        return this.enterBoard(target.id);
+      }
+    }
+    this.observeCardCodes(this._codeVersion);
+    if (!firstShow || this._requestedBoard) return this.revalidateDirectory();
+  },
+
+  onHide() {
+    this._visible = false;
+    this._requestedBoard = '';
+    const codeView = this.nextCodeView();
+    if (Object.keys(this.data.cardCodes).length) this.setData(codeView);
+  },
+
+  /** A miss in the mounted tree stays pending until we can check the published tree. */
+  resolveRequestedBoard(boards) {
+    const requested = this._requestedBoard;
+    this._requestedBoard = '';
+    return boards.find(item => item.name === requested);
+  },
 
   /** Keep the tab and existing list mounted while checking the current directory. */
   async revalidateDirectory() {
-    if (this._checkingDirectory || this.data.configPhase === 'loading') return;
+    if (this.data.configPhase === 'loading' || (this._checkingDirectory && !this._requestedBoard)) return;
     if (this.data.configPhase === 'error') return this.loadDirectory();
-    this._checkingDirectory = true;
+    // An explicit Home entry can supersede an older background check that is still in flight.
+    const check = {};
+    this._checkingDirectory = check;
     const version = this.data.imageVersion;
     try {
-      const [body, tree] = await Promise.all([
-        this._api.page('catalog').catch(() => null), this._api.catalog(),
-      ]);
-      if (!this._paging || version !== this.data.imageVersion) return;
+      const tree = await this._api.catalog();
+      if (!this._paging || this._checkingDirectory !== check || version !== this.data.imageVersion) return;
       const previous = this._tree;
       this._tree = projectCatalog(tree,this._api.mediaUrl);
-      if (body) {
-        const cover = catalogCover(body,this._api.displayImage);
-        if (JSON.stringify(cover) !== JSON.stringify(this.data.cover) || this.data.coverFailed) {
-          this.setData({cover,coverFailed:false});
-        }
-      }
       const {board, category, fine} = this.data;
-      const selected = this._tree.boards.find(item => item.id === board) || this._tree.boards[0];
       if (JSON.stringify(this._tree) !== JSON.stringify(previous)) {
         this._views.clear();
         const boards = this._tree.boards.map(item => {
@@ -77,10 +115,16 @@ Page(guardVisitorPage('/pages/catalog/index', {
         });
         this.setData({boards});
       }
+      const target = this.resolveRequestedBoard(this._tree.boards);
+      if (target) {
+        this._views.delete(target.id);
+        return await this.enterBoard(target.id);
+      }
+      const selected = this._tree.boards.find(item => item.id === board) || this._tree.boards[0];
       if (!selected) {
         if (!board) return;
         this._paging.invalidate();
-        this.setData({board:'',category:'',fine:'',categories:[],fineChoices:[],items:[],total:0,count:0,page:0,phase:'idle',hasMore:false});
+        this.setData({board:'',category:'',fine:'',categories:[],fineChoices:[],items:[],total:0,count:0,page:0,phase:'idle',hasMore:false,showCardCodes:false,...this.nextImageView()});
         return;
       }
       const saved = selected.id === board ? this.currentView() : {};
@@ -93,12 +137,18 @@ Page(guardVisitorPage('/pages/catalog/index', {
       if (count !== this.data.count || JSON.stringify([categories,fineChoices]) !== JSON.stringify([this.data.categories,this.data.fineChoices])) {
         this.setData({count,categories,fineChoices});
       }
+      const presentation = boardPresentation(selected.name);
+      if (presentation.showCardCodes !== this.data.showCardCodes || presentation.searchLabel !== this.data.searchLabel) {
+        const codeView = this.nextCodeView();
+        const codeVersion = this._codeVersion;
+        this.setData({...presentation,...codeView},() => this.observeCardCodes(codeVersion));
+      }
       if (this.data.phase === 'error') await this._paging.retry();
       else if (await this._paging.revalidate() && this._paging && version === this.data.imageVersion) this.retryHiddenImages();
     } catch (_) {
       // A background check should not clear an already rendered directory.
     } finally {
-      this._checkingDirectory = false;
+      if (this._checkingDirectory === check) this._checkingDirectory = null;
     }
   },
 
@@ -109,16 +159,17 @@ Page(guardVisitorPage('/pages/catalog/index', {
     // Manual refresh reloads publication metadata and never reuses an old content snapshot.
     this._views.clear();
     this._paging.invalidate();
-    this.setData({configPhase:'loading',configMessage:'',coverFailed:false,...this.nextImageView()});
+    this.setData({configPhase:'loading',configMessage:'',...this.nextImageView()});
     try {
-      const [body,tree] = await Promise.all([this._api.page('catalog'),this._api.catalog()]);
+      const tree = await this._api.catalog();
       if (version !== this._bootVersion) return;
       this._tree = projectCatalog(tree,this._api.mediaUrl);
       const boards = this._tree.boards.map(item => ({...item,displayIcon:item.icon || defaultBoardIcon(item.name)}));
-      const selected = boards.find(item => item.id === board) || boards[0];
-      this.setData({boards,cover:catalogCover(body,this._api.displayImage),configPhase:'ready'});
-      if (selected) await this.enterBoard(selected.id,selected.id === board ? {...activeView,right:0} : {});
-      else this.setData({board:'',categories:[],fineChoices:[],items:[],total:0,hasMore:false});
+      const target = this.resolveRequestedBoard(boards);
+      const selected = target || boards.find(item => item.id === board) || boards[0];
+      this.setData({boards,configPhase:'ready'});
+      if (selected) await this.enterBoard(selected.id,!target && selected.id === board ? {...activeView,right:0} : {});
+      else this.setData({board:'',categories:[],fineChoices:[],items:[],total:0,hasMore:false,showCardCodes:false});
     } catch (error) {
       if (version !== this._bootVersion) return;
       this.setData({configPhase:'error',configMessage:error && error.kind === 'config'
@@ -142,8 +193,9 @@ Page(guardVisitorPage('/pages/catalog/index', {
 
   async enterBoard(board,saved = {}) {
     const {category,fine,q,left,right} = selectBoard(this._tree,board,saved);
+    const name = this._tree.boards.find(item => item.id === board)?.name;
     this.setData({board,q,searchActive:!!q.trim(),categories:this._tree.categories[board] || [],...this.selectionPatch(category,fine),
-      count:this._tree.counts[category || board] || 0,...this.nextImageView()});
+      count:this._tree.counts[category || board] || 0,...boardPresentation(name),...this.nextImageView()});
     this.moveScroll('left',left);
     if (this._paging.restore(this.filter(),saved.list)) this.moveScroll('right',right);
     else {
@@ -163,10 +215,14 @@ Page(guardVisitorPage('/pages/catalog/index', {
     });
   },
 
+  saveCurrentView() {
+    this._views.set(this.data.board,{...this.currentView(),list:this._paging.snapshot()});
+  },
+
   onBoard(event) {
     const id = event.currentTarget.dataset.id;
     if (this.data.configPhase !== 'ready' || id === this.data.board || !this.data.boards.some(item => item.id === id)) return;
-    this._views.set(this.data.board,{...this.currentView(),list:this._paging.snapshot()});
+    this.saveCurrentView();
     return this.enterBoard(id,this._views.get(id));
   },
   onCategory(event) {
@@ -195,16 +251,41 @@ Page(guardVisitorPage('/pages/catalog/index', {
     this.moveScroll('right',0);
     return this._paging.reset(this.filter(),delay);
   },
-  /** Each replacement rejects old image events, including rows with the same ID and URL. */
+  /** Each replacement rejects old image events and reloads codes for the newly visible list. */
   nextImageView() {
-    return {imageVersion:this.data.imageVersion + 1,failedThumbnails:{},broken:{}};
+    return {imageVersion:this.data.imageVersion + 1,failedThumbnails:{},broken:{},...this.nextCodeView()};
+  },
+  /** Invalidate old detail reads without changing the mounted media or scroll. */
+  nextCodeView() {
+    this._codeVersion++;
+    this._codeObserver?.disconnect();
+    this._codeObserver = null;
+    this._codeReader.reset();
+    return {cardCodes:{}};
   },
   onLeftScroll(event) { this._scroll.left = event.detail.scrollTop; },
   onRightScroll(event) { this._scroll.right = event.detail.scrollTop; },
   onLoadMore() { return this._paging.append(); },
   onRetry() { return this.data.configPhase === 'error' ? this.loadDirectory() : this._paging.retry(); },
-  onCoverError(event) {
-    if (event.currentTarget.dataset.src === this.data.cover.image) this.setData({coverFailed:true});
+  /** Ask for identifiers only as cards enter the results viewport, not when results are listed. */
+  observeCardCodes(version) {
+    if (version !== this._codeVersion) return;
+    this._codeObserver?.disconnect();
+    this._codeObserver = null;
+    if (!this._visible || !this.data.showCardCodes || typeof this.createIntersectionObserver !== 'function') return;
+    const candidates = new Set(this.data.items.filter(item => !item.code && !this.data.cardCodes[item.id]).map(item => item.id));
+    if (!candidates.size) return;
+    const observer = this.createIntersectionObserver({observeAll:true});
+    this._codeObserver = observer;
+    observer.relativeTo('.catalog-results').observe('.product-row', entry => {
+      if (this._codeObserver !== observer || version !== this._codeVersion || !(entry.intersectionRatio > 0)) return;
+      const id = typeof entry.id === 'string' && entry.id.startsWith('product-') ? entry.id.slice(8) : '';
+      if (!candidates.delete(id)) return;
+      void this._codeReader.read(id).then(summary => {
+        if (summary && this._visible && this.data.showCardCodes && version === this._codeVersion
+            && this.data.items.some(item => item.id === id)) this.setData({[`cardCodes.${id}`]:summary});
+      });
+    });
   },
   /** Replace only the failed upload that the board is still displaying. */
   onBoardIconError(event) {
@@ -250,6 +331,7 @@ Page(guardVisitorPage('/pages/catalog/index', {
     if (url) wx.navigateTo({url});
   },
   onUnload() {
+    this.onHide();
     this._api.opening.cancel();
     this._bootVersion++;
     this._scrollVersions.left++;

@@ -36,16 +36,12 @@ async function submit() {
 </script>
 
 <template>
-  <main class="access-screen" aria-labelledby="access-title">
+  <main class="access-screen" aria-label="登录">
     <header class="access-brand">
       <span class="access-mark" aria-hidden="true">W</span>
-      <div><strong>WEITAI®</strong><span>微肽医研</span></div>
+      <div><strong>WEITAI®</strong><span>微肽生物</span></div>
     </header>
     <div class="access-center">
-      <div class="access-heading">
-        <p>CATALOG ACCESS</p>
-        <h1 id="access-title">登录查看产品目录</h1>
-      </div>
       <component :is="'form'" class="access-card" novalidate @submit.prevent="submit">
         <label class="access-field" for="access-login">访问账号</label>
         <component :is="'input'" id="access-login" class="access-input" aria-label="访问账号" :value="login" type="tel" inputmode="numeric" autocomplete="username"
@@ -83,9 +79,6 @@ async function submit() {
 .access-brand div > span { display: block; color: var(--on-surface-variant); font-size: 12px; letter-spacing: .12em; }
 .access-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 16px; background: var(--primary); color: white; font-weight: 700; }
 .access-center { width: min(100%, 404px); margin: auto; }
-.access-heading { margin-bottom: 24px; }
-.access-heading p { color: var(--secondary); font: 600 11px/1.4 var(--font-mono); letter-spacing: .16em; }
-.access-heading h1 { margin-top: 9px; font-size: 28px; line-height: 36px; letter-spacing: -.02em; }
 .access-card { padding: 24px; background: white; border: 1px solid #e3e2eb; border-radius: 20px; box-shadow: 0 16px 36px #00163c0d; }
 .access-field { display: block; font-weight: 650; margin-bottom: 7px; }
 .access-password-label { margin-top: 17px; }

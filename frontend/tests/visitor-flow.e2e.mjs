@@ -46,7 +46,7 @@ try {
 
   await check('VISITOR-PHONE-ONLY', async () => {
     await h.open(h.V, '/catalog');
-    await h.V.getByRole('heading', { name: '登录查看产品目录' }).waitFor();
+    await h.V.getByRole('textbox', { name: '访问账号' }).waitFor();
     const loginInput = field(h.V, '访问账号');
     await field(h.V, '访问密码').fill('012345');
     const fromVisitor = h.events.length;
@@ -143,7 +143,7 @@ try {
 
   await check('VISITOR-H5-ALIAS-DIRECT', async () => {
     await h.open(h.V2, `/Products/?id=${product.id}`);
-    await h.V2.getByRole('heading', { name: '登录查看产品目录' }).waitFor();
+    await h.V2.getByRole('textbox', { name: '访问账号' }).waitFor();
     const login = new URL(h.V2.url());
     assert.equal(login.pathname, '/login');
     assert.equal(login.searchParams.get('next'), route);
@@ -164,7 +164,7 @@ try {
       await page.clock.setFixedTime(new Date(Date.now() + 7 * 24 * 60 * 60_000));
       await page.goto(source);
       await page.getByRole('link', { name: '打开产品分享' }).click();
-      await page.getByRole('heading', { name: '登录查看产品目录' }).waitFor();
+      await page.getByRole('textbox', { name: '访问账号' }).waitFor();
       await field(page, '访问账号').fill(visitor.login);
       await field(page, '访问密码').fill(visitor.pin);
       await h.observe(page, 'POST', '/api/public/access/login', () => button(page, '登录').click(), 200);
@@ -203,7 +203,7 @@ try {
     const draft = h.E.frameLocator('iframe[title="已保存目录草稿预览"]');
     await draft.getByText(boardName, { exact: true }).waitFor();
     const catalog = await showLive('/catalog');
-    await catalog.getByRole('heading', { name: '登录查看产品目录' }).waitFor();
+    await catalog.getByRole('textbox', { name: '访问账号' }).waitFor();
     assert.equal((await h.E.request.get(`${base}/api/public/catalog`)).status(), 401);
     await field(catalog, '访问账号').fill(visitor.login);
     await field(catalog, '访问密码').fill(visitor.pin);
@@ -251,7 +251,7 @@ try {
     for (const read of [h.V, h.V2]) {
       assert.equal((await read.request.get(`${base}/api/public/products/${product.id}`)).status(), 401);
       await h.open(read, route);
-      await read.getByRole('heading', { name: '登录查看产品目录' }).waitFor();
+      await read.getByRole('textbox', { name: '访问账号' }).waitFor();
       assert.equal(await read.getByText(name, { exact: true }).count(), 0);
     }
     await h.enableVisitor(visitor, true);

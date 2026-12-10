@@ -8,10 +8,11 @@ function createPaging({ load, render }) {
     hasMore: hasNext(response), phase: items.size ? 'ready' : 'empty' });
   let view = blank('idle');
 
-  function emit(value) {
+  function emit(value, revalidated) {
     view = value;
     viewGeneration = active;
-    render(value);
+    if (revalidated) render(value,true);
+    else render(value);
   }
 
   function invalidate() {
@@ -73,7 +74,7 @@ function createPaging({ load, render }) {
 
         const next = pageView(items,response);
         if (next.total !== initial.total || next.page !== initial.page || next.hasMore !== initial.hasMore
-          || JSON.stringify(next.items) !== JSON.stringify(initial.items)) emit(next);
+          || JSON.stringify(next.items) !== JSON.stringify(initial.items)) emit(next,true);
         return true;
       }
     } catch (_) { /* Keep the displayed results if any page could not be checked. */ }

@@ -29,13 +29,10 @@ function loginPadding() {
   };
 }
 
-/** Obtain a native visitor session without persisting the PIN or accepting an arbitrary return URL. */
 Page({
-  data: { login: '', password: '', visible: false, submitting: false, message: '', ...defaultPadding },
+  data: { login: '', password: '', visible: false, agreed: false, submitting: false, message: '', ...defaultPadding },
   /** Read safe-area spacing when opening the login page and prepare its return target. */
   onLoad({ next = '' } = {}) {
-    // A cold start directly on this page must also discard an expired saved session.
-    getVisitorAccess(wx);
     try { this._target = safeVisitorTarget(decodeURIComponent(next)); }
     catch (_) { this._target = safeVisitorTarget(''); }
     this._active = true;
@@ -49,12 +46,22 @@ Page({
     return password;
   },
   togglePassword() { this.setData({ visible: !this.data.visible }); },
-  /** Submit the six digits as text, including a possible leading zero. */
+  toggleAgree() {
+    if (!this.data.submitting) this.setData({ agreed: !this.data.agreed });
+  },
+  openTerms(event) {
+    const page = event.currentTarget.dataset.page;
+    if (page === 'agreement' || page === 'privacy') wx.navigateTo({ url: `/pages/${page}/index` });
+  },
   async submit() {
-    const { login, password, submitting } = this.data;
+    const { login, password, agreed, submitting } = this.data;
     if (submitting) return;
     if (!/^1[3-9][0-9]{9}$/.test(login.trim()) || !/^[0-9]{6}$/.test(password)) {
       this.setData({ message: '请填写手机号和六位数字密码。' });
+      return;
+    }
+    if (!agreed) {
+      this.setData({ message: '请先阅读并同意《用户服务协议》和《隐私政策》。' });
       return;
     }
     this.setData({ submitting: true, message: '' });
@@ -62,7 +69,7 @@ Page({
       const signedIn = await getVisitorAccess(wx).signIn(login.trim(), password, () => this._active);
       if (signedIn && this._active) restoreVisitorTarget(wx, this._target);
     } catch (cause) {
-      if (this._active) this.setData({ message: cause.kind ? cause.message : '暂时无法登录，请稍后重试。' });
+      if (this._active) this.setData({ message: cause.message || '暂时无法登录，请稍后重试。' });
     } finally {
       if (this._active) this.setData({ submitting: false, visible: false, password: '' });
     }

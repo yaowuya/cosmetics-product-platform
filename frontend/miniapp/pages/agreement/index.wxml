@@ -1,0 +1,16 @@
+<view class="terms">
+  <text class="terms-title">用户服务协议</text>
+  <text>本小程序向已获企业管理员授权的人员提供已发布产品目录的查看服务。使用登录功能前，请阅读并同意本协议和《隐私政策》。</text>
+  <view class="terms-section">
+    <text class="terms-heading">账号</text>
+    <text>访问账号由企业管理员发放。账号是手机号，密码是六位数字。账号只限被授权人本人使用，不得转借、出租或交由他人登录。</text>
+  </view>
+  <view class="terms-section">
+    <text class="terms-heading">目录资料</text>
+    <text>登录后看到的产品、图片和联系资料属于企业资料，仅供授权范围内查看。未经许可，不得复制、转发或用于授权范围以外的用途。</text>
+  </view>
+  <view class="terms-section">
+    <text class="terms-heading">停用</text>
+    <text>管理员可以停用账号或重置密码。停用或重置后，当前登录会立即失效，需要使用新的有效账号才能继续查看。</text>
+  </view>
+</view>

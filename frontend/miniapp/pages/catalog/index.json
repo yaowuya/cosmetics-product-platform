@@ -1,5 +1,4 @@
 {
-  "usingComponents": { "access-image": "/components/access-image/index" },
   "navigationBarTitleText": "产品目录",
   "disableScroll": true
 }

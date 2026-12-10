@@ -103,7 +103,7 @@ export async function createHarness(stage,directory) {
   /** Authenticate an independent browser visitor through the published login form. */
   h.loginVisitor=async (page,visitor,target='/catalog',status=200)=>{
     await h.open(page,target);
-    await page.getByRole('heading',{name:'登录查看产品目录'}).waitFor();
+    await page.getByRole('textbox',{name:'访问账号'}).waitFor();
     await field(page,'访问账号').fill(visitor.login);
     await field(page,'访问密码').fill(visitor.pin);
     await h.observe(page,'POST','/api/public/access/login',()=>button(page,'登录').click(),status);

@@ -1,6 +1,7 @@
 const { getVisitorAccess } = require('../../lib/visitor-access');
+const { imageUsesWebp } = require('../../lib/image-format');
 
-/** Render a bundled board mark or a session-owned temp file, never a network URL. */
+/** Render only locally downloaded authorized bytes, retaining the source as the parent's event identity. */
 Component({
   properties: {
     source: { type: String, observer: 'refresh' },
@@ -8,13 +9,12 @@ Component({
     label: { type: String, value: '' },
     lazy: { type: Boolean, value: false },
   },
-  data: { localPath: '' },
+  data: { localPath: '', webp: false },
   lifetimes: {
     ready() { this._attached = true; this.refresh(); },
     detached() { this._attached = false; this.dispose(); },
   },
   methods: {
-    /** Release this view's file and invalidate old observer or download callbacks. */
     dispose() {
       this._version = (this._version || 0) + 1;
       this._observer?.disconnect();
@@ -22,15 +22,14 @@ Component({
       if (this._temp) getVisitorAccess(wx).release(this._temp);
       this._temp = '';
     },
-    /** Preserve lazy download for scroll lists and gallery images without losing eager covers. */
     refresh() {
       if (!this._attached) return;
       this.dispose();
       const source = this.data.source;
-      this.setData({ localPath: '' });
+      this.setData({ localPath: '', webp: false });
       if (!source) return;
-      if (/^\/assets\/catalog\/[a-z-]+\.png$/.test(source) && source === source.trim()) {
-        this.setData({ localPath: source });
+      if (source.startsWith('/assets/')) {
+        this.setData({ localPath: source, webp: false });
         return;
       }
       if (!this.data.lazy || typeof this.createIntersectionObserver !== 'function') {
@@ -47,15 +46,14 @@ Component({
         void this.fetchFile(source);
       });
     },
-    /** Publish a path only while both this source and its authorization are still current. */
     async fetchFile(source) {
       const version = this._version;
       const access = getVisitorAccess(wx);
       try {
         const path = await access.download(source);
-        if (!this._attached || version !== this._version || !access.hasFile(path)) { access.release(path); return; }
+        if (!this._attached || version !== this._version) { access.release(path); return; }
         this._temp = path;
-        this.setData({ localPath: path });
+        this.setData({ localPath: path, webp: imageUsesWebp(source) });
         this.triggerEvent('downloaded', { source, path });
       } catch (cause) {
         if (this._attached && version === this._version && cause.kind !== 'cancelled') this.triggerEvent('error');

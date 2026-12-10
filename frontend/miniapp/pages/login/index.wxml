@@ -1,13 +1,9 @@
 <view class="access-screen" style="padding-top: {{topPadding}}px; padding-bottom: {{bottomPadding}}px;">
   <view class="access-brand">
     <view class="access-mark" aria-hidden="true">W</view>
-    <view><text class="access-name">WEITAI®</text><text class="access-subname">微肽医研</text></view>
+    <view><text class="access-name">WEITAI®</text><text class="access-subname">微肽生物</text></view>
   </view>
   <view class="access-center">
-    <view class="access-heading">
-      <text class="access-kicker">CATALOG ACCESS</text>
-      <text class="access-title">登录查看产品目录</text>
-    </view>
     <view class="access-card">
       <form bindsubmit="submit">
         <label class="access-label" for="visitor-login">访问账号</label>
@@ -23,6 +19,13 @@
           </button>
         </view>
         <view wx:if="{{message}}" class="access-error" role="alert">{{message}}</view>
+        <view class="access-consent">
+          <view class="access-check {{agreed ? 'access-check-on' : ''}}" role="checkbox" aria-checked="{{agreed}}"
+            aria-label="同意用户服务协议和隐私政策" bindtap="toggleAgree" />
+          <view class="access-consent-copy">
+            <text>我已阅读并同意</text><text class="access-link" catchtap="openTerms" data-page="agreement">《用户服务协议》</text><text>和</text><text class="access-link" catchtap="openTerms" data-page="privacy">《隐私政策》</text>
+          </view>
+        </view>
         <button class="access-submit" form-type="submit" disabled="{{submitting}}">{{submitting ? '登录中…' : '登录'}}</button>
       </form>
     </view>

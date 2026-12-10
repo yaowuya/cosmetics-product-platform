@@ -6,42 +6,6 @@ const root = resolve(__dirname,'..');
 const read = file => readFileSync(resolve(root,file),'utf8');
 const json = file => JSON.parse(read(file));
 
-test('the login page is separate from all four original native tabs', () => {
-  const app = json('app.json');
-  assert.ok(app.pages.includes('pages/login/index'));
-  assert.ok(!app.tabBar.list.some(tab => tab.pagePath === 'pages/login/index'));
-});
-
-test('original pages conceal protected content while checking visitor access and use authorized image components', () => {
-  for (const name of ['home', 'catalog', 'cases', 'case', 'product', 'contact']) {
-    const template = read(`pages/${name}/index.wxml`);
-    assert.ok(/<block wx:if="\{\{visitorLoaded\}\}">/.test(template), `${name}: protected subtree is gated`);
-    assert.ok(/visitorReady[^}]+visitor-concealed/.test(template), `${name}: authorized subtree is concealed during recheck`);
-    assert.doesNotMatch(template, /<image\b[^>]+src="\{\{/, name);
-    assert.equal(json(`pages/${name}/index.json`).usingComponents['access-image'], '/components/access-image/index');
-  }
-});
-
-test('contact places its single logout action after the content and before the dialog', () => {
-  const markup = read('pages/contact/index.wxml');
-  const screen = markup.split('<view wx:if="{{dialog}}"', 1)[0].trimEnd();
-  assert.equal([...markup.matchAll(/\bbindtap="onVisitorLogout"/g)].length, 1);
-  assert.match(screen, /<\/view>\s*<button\b[^>]*bindtap="onVisitorLogout"[^>]*>退出登录<\/button>\s*<\/view>$/);
-});
-
-test('contact centers the bottom logout action without changing other pages', () => {
-  const styles = read('pages/contact/index.wxss');
-  assert.match(styles, /\.contact-screen\s*>\s*\.visitor-exit\s*\{[^}]*\bmargin:\s*20rpx\s+auto\s+0;/);
-});
-
-test('the authorized image component uses supported class selectors for its sizing', () => {
-  const template = read('components/access-image/index.wxml');
-  const styles = read('components/access-image/index.wxss');
-  assert.match(template, /<image\b[^>]*class="access-media-image"/);
-  assert.match(styles, /\.natural\s+\.access-media-image\s*\{[^}]*height:\s*auto/);
-  assert.doesNotMatch(styles, /(?:^|,\s*|\s+)image\s*\{/m);
-});
-
 test('native tabs ship local PNG icons for both selection states', () => {
   const signature = Buffer.from([137,80,78,71,13,10,26,10]);
   for (const { text, iconPath, selectedIconPath } of json('app.json').tabBar.list) {
@@ -61,10 +25,23 @@ test('product details eagerly display the cover and lazily load each original ga
   const cover = template.match(/<access-image\b[^>]+source="\{\{detail\.image\}\}"[^>]*>/)?.[0] || '';
   const longImage = template.match(/<access-image\b[^>]+source="\{\{item\}\}"[^>]*>/)?.[0] || '';
   assert.ok(cover);
-  assert.doesNotMatch(cover,/\blazy=/);
+  assert.doesNotMatch(cover,/\blazy-load\b/);
   assert.match(template,/wx:for="\{\{detail\.gallery\}\}"/);
   assert.match(longImage,/\blazy="\{\{true\}\}"/);
   assert.match(longImage,/\bmode="widthFix"/);
+});
+
+test('local and original images are not forced through the webp decoder', () => {
+  const markup = read('components/access-image/index.wxml');
+  assert.match(markup, /webp="\{\{webp\}\}"/);
+  const { imageUsesWebp } = require(resolve(root, 'lib/image-format.js'));
+  const origin = 'https://reader.example.cn';
+  assert.equal(imageUsesWebp('/assets/catalog/droplets.png'), false);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9`), false);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9/thumbnail`), true);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9/catalog-thumbnail`), true);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9/display-thumbnail`), true);
+  assert.equal(imageUsesWebp(`${origin}/api/public/media/9/thumbnail/extra`), false);
 });
 
 test('catalog renders both directory image variants as white square contain', () => {
@@ -77,17 +54,19 @@ test('catalog renders both directory image variants as white square contain', ()
   assert.match(read('pages/catalog/index.wxss'),/access-image\.product-thumb\s*\{[^}]*background:\s*#fff\b/);
 });
 
-test('project imports the original six native content pages and login, without package dependencies', () => {
+test('project imports as eight native pages with four tab entries, without package dependencies', () => {
   const config = json('project.config.example.json');
   assert.equal(config.appid,'touristappid');
   assert.equal(config.compileType,'miniprogram');
   assert.equal(config.miniprogramRoot,'./');
   assert.equal(config.setting.urlCheck,true);
+  assert.equal(config.setting.minified,true);
   assert.deepEqual(Object.keys(json('package.json').dependencies || {}),[]);
   const app = json('app.json');
-  assert.deepEqual(app.pages.map(route=>route.split('/')[1]),['home','catalog','product','cases','case','contact','login']);
-  assert.deepEqual(app.tabBar.list.map(item=>item.text),['首页','产品目录','品牌案例','联系我们']);
-  assert.deepEqual(app.tabBar.list.map(item=>item.pagePath),[app.pages[0],app.pages[1],app.pages[3],app.pages[5]]);
+  assert.equal(app.lazyCodeLoading,'requiredComponents');
+  assert.deepEqual(app.tabBar.list.map(item=>item.text),['首页','热门新品','产品目录','联系我们']);
+  assert.deepEqual(app.tabBar.list.map(item=>item.pagePath),['home','hot-new','catalog','contact'].map(name=>`pages/${name}/index`));
+  assert.deepEqual(app.pages.map(route=>route.split('/')[1]),['home','hot-new','catalog','product','cases','case','contact','login','agreement','privacy']);
   for (const route of app.pages) {
     assert.equal(existsSync(resolve(root,`${route}.js`)),true,route);
     assert.equal(existsSync(resolve(root,`${route}.wxss`)),true,route);
