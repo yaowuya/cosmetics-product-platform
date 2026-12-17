@@ -17,7 +17,7 @@
 - Built-in preset: `vue`
 - Rule resources: `skills/_shared/code-standards/common.md`, `skills/_shared/code-standards/vue.md`
 - Applies to: `frontend/admin`；Vue 3.4.21，依据 `frontend/admin/package.json` 和 `frontend/admin/src/main.ts`。
-- Project rule sources: `README.md` 的“构建和验证”，适用于工作区命令、静态部署路径和同源 API。
+- Project rule sources: `frontend/package.json` 的工作区构建与验证脚本；`docs/开发部署手册.md` 的「本地开发」「线上手动启动」，适用于预览入口、部署和同源 API。
 - Confirmed overrides: none
 
 ### 公开 H5
@@ -25,7 +25,7 @@
 - Built-in preset: `vue`
 - Rule resources: `skills/_shared/code-standards/common.md`, `skills/_shared/code-standards/vue.md`
 - Applies to: `frontend/h5`；Vue 3.4.21、uni-app H5，依据 `frontend/h5/package.json` 和 `frontend/h5/src/main.ts`。
-- Project rule sources: `README.md` 的“构建和验证”，适用于工作区命令、静态部署路径和同源 API。
+- Project rule sources: `frontend/package.json` 的工作区构建与验证脚本；`docs/开发部署手册.md` 的「本地开发」「线上手动启动」，适用于预览入口、部署和同源 API。
 - Confirmed overrides: none
 
 ### 微信原生小程序及本地转发工具

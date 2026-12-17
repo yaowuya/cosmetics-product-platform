@@ -395,12 +395,17 @@ async function releaseAfterEdit(h) {
   const dialog = await openWizard(page, scenario, '编辑', () => button(row, '编辑').click());
   await field(dialog, scenario.nameField).fill(savedName);
   await lastStep(dialog, scenario);
-  assert.equal(await field(dialog, '添加详情竖图').count(), 0, '三张竖图时不能继续上传');
+  const addImage = field(dialog, '添加详情竖图');
+  assert.equal(await addImage.count(), 1, '三张竖图尚未达到新的上传上限');
   await button(dialog, '上移详情竖图 3').click();
+  const detailIds = [firstDetail, thirdDetail, secondDetail];
+  while (detailIds.length < 20) detailIds.push((await h.upload(page, addImage, h.files.long)).id);
+  assert.equal(await addImage.count(), 0, '二十张时应隐藏上传入口');
+  assert.match(await dialog.locator('#editor-detail-images-hint').innerText(), /20 \/ 20 张.*已达上传上限/);
   const saved = await (await h.observe(page, 'PUT', `/api/admin/items/${original.id}/draft`,
     () => footerAction(dialog, '保存').click(), 200)).json();
   assert.notEqual(saved.revision, original.revision);
-  assert.deepEqual(saved.draft.detail_asset_ids, [firstDetail, thirdDetail, secondDetail]);
+  assert.deepEqual(saved.draft.detail_asset_ids, detailIds);
   await dialog.waitFor({ state: 'hidden' });
   // Reuse the eligible product so the archived view exercises the real published snapshot, not a mocked list row.
   const itemPath = `/api/admin/items/${original.id}`;

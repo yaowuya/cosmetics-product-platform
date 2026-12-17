@@ -24,10 +24,12 @@ def test_anonymous_and_invalid_requests_are_rejected_before_any_query():
         assert 'secure' in cookie and 'httponly' in cookie and 'samesite=strict' in cookie
         forbidden = client.post('/api/admin/login', json={'login': 'test', 'password': 'private-unit-value'})
         assert forbidden.status_code == 403 and 'private-unit-value' not in forbidden.text
+        public = '/api/public/products'
+        # Public parameter validation still precedes any publication query.
         for ident in ('not-an-id', '0', '9223372036854775808'):
-            invalid = client.get('/api/public/products/' + ident)
+            invalid = client.get(public + '/' + ident)
             assert invalid.status_code == 422 and invalid.json()['code'] == 'invalid_input'
-        forward = client.get('/api/public/products?revision=9')
+        forward = client.get(public + '?revision=9')
         assert forward.status_code == 422 and forward.json()['code'] == 'invalid_query'
 
 

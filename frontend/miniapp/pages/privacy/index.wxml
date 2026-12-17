@@ -1,0 +1,8 @@
+<view class="terms">
+  <text class="terms-title">隐私政策</text>
+  <text>新版图册无需登录。浏览已发布内容时，小程序不要求你提供手机号、密码或微信账号资料。</text>
+  <view class="terms-section">
+    <text class="terms-heading">图册请求</text>
+    <text>页面和已发布图片通过 HTTPS 从企业服务读取。选择拨号或联系企业时，请按实际需要决定是否提供联系信息。</text>
+  </view>
+</view>

@@ -37,7 +37,7 @@ async function cancelChange() {
 </script>
 
 <template>
-  <main class="signin-canvas">
+  <main class="signin-canvas admin-login">
     <section class="signin-sheet" aria-labelledby="signin-title">
       <div class="signin-brand"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 36 42"><path d="M9 3h15v5H9zM12 9v9L4 31v6q0 3 4 3h17q4 0 4-3v-7l-9-12V9M9 28h16m-14 6h11M31 5v10m-4-5h8"/></svg><div><strong>企业产品图册</strong><small>企业内容工作台</small></div></div>
       <h1 id="signin-title">{{ change ? '首次登录，请修改密码' : '登录管理后台' }}</h1>

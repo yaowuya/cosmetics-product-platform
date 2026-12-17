@@ -1,0 +1,106 @@
+page {
+  height: 100%;
+  overflow: hidden;
+  background: #fff;
+}
+
+.hot-new {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 1228:2048 海报参考高度；矮屏由 flex 收缩，图像本身不裁切。 */
+.poster-stage {
+  position: relative;
+  flex: 0 1 auto;
+  height: 1251rpx;
+  min-height: 0;
+}
+
+.poster-track, .poster-scroll {
+  width: 100%;
+  height: 100%;
+}
+
+.poster-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72rpx;
+  height: 72rpx;
+  padding: 0;
+  background: rgba(255, 255, 255, .8);
+  border: 1px solid #c4c6d0;
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+
+.poster-prev { left: 24rpx; }
+.poster-next { right: 24rpx; }
+
+.poster-arrow-mark {
+  width: 16rpx;
+  height: 16rpx;
+  border: solid #1a1b1f;
+  border-width: 3rpx 3rpx 0 0;
+  transform: translateX(-2rpx) rotate(45deg);
+}
+
+.poster-prev .poster-arrow-mark {
+  transform: translateX(2rpx) rotate(225deg);
+}
+
+.poster-image {
+  display: block;
+  width: 100%;
+}
+
+.poster-dots {
+  flex: 0 0 70rpx;
+  height: 70rpx;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.poster-dot-list {
+  display: inline-flex;
+  height: 100%;
+  align-items: center;
+  padding: 0 20rpx;
+}
+
+.poster-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 58rpx;
+  width: 58rpx;
+  height: 64rpx;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.poster-dot::after {
+  border: 0;
+}
+
+.poster-dot-mark {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #d3e1ec;
+}
+
+.poster-dot-active .poster-dot-mark {
+  width: 14rpx;
+  height: 14rpx;
+  background: #69a6ca;
+  box-shadow: 0 0 0 6rpx rgba(105, 166, 202, .13);
+}

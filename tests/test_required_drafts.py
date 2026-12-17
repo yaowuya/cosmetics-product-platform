@@ -42,3 +42,27 @@ def test_editor_rejects_incomplete_draft_without_writes(monkeypatch, kind, body,
     assert rejected.value.detail["code"] == "invalid_body"
     assert missing <= {issue["field"] for issue in rejected.value.detail["issues"]}
     assert writes == []
+
+
+@pytest.mark.parametrize("template", ["medical", "export"])
+def test_specialized_editor_draft_needs_only_name_before_publication(monkeypatch, template):
+    """Specialized products may start as named drafts with no uploaded illustrations."""
+    actor = Account(id=100, can_edit=True)
+    item = ContentItem(id=10, kind="product", revision=0)
+    writes = []
+    db = SimpleNamespace(commit=lambda: None)
+    monkeypatch.setattr(items, "ensure_editor", lambda *_: None)
+    monkeypatch.setattr(items.items, "create_item", lambda *_: item)
+    monkeypatch.setattr(items.items, "get_draft", lambda *_: None)
+    monkeypatch.setattr(items.items, "draft_place_ids", lambda *_: [])
+    monkeypatch.setattr(items.items, "write_draft", lambda _db, _item, _draft, body, *_: writes.append(body))
+    monkeypatch.setattr(items, "item_view", lambda *_: {"kind": "product", "draft": None, "live": None})
+
+    incomplete = {"product_template": template, "detail_asset_ids": []}
+    with pytest.raises(AppError) as rejected:
+        items.new_item(db, "product", incomplete, [], actor)
+    assert [issue["field"] for issue in rejected.value.detail["issues"]] == ["name"]
+    assert writes == []
+    body = {**incomplete, "name": "草稿产品"}
+    items.new_item(db, "product", body, [], actor)
+    assert writes == [body]

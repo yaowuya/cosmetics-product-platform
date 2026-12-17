@@ -8,7 +8,7 @@ from PIL import Image
 from sqlalchemy import text
 
 
-def test_two_connections(mysql_engine, monkeypatch, tmp_path):
+def test_two_connections(mysql_engine, monkeypatch, tmp_path, visitor_headers):
     """Different keys compete for one revision; original-key retry, restore and public views stay coherent."""
     monkeypatch.setenv("DATABASE_URL", mysql_engine.url.render_as_string(hide_password=False))
     monkeypatch.setenv("ASSET_ROOT", str(tmp_path))
@@ -24,7 +24,7 @@ def test_two_connections(mysql_engine, monkeypatch, tmp_path):
     nodes, product, asset, catalog_image = [], None, None, None
     try:
         options = {"base_url": "https://showcase.test", "client": ("192.0.2.140", 50000)}
-        with TestClient(app, **options) as one, TestClient(app, **options) as two, TestClient(app, **options) as editor, TestClient(app, **options) as visitor:
+        with TestClient(app, **options) as one, TestClient(app, **options) as two, TestClient(app, **options) as editor, TestClient(app, **options, headers=visitor_headers) as visitor:
             def login(client, name):
                 """Open real, independent sessions for each distinct actor."""
                 origin = {"Origin": "https://showcase.test"}

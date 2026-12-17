@@ -1,0 +1,8 @@
+<view class="terms">
+  <text class="terms-title">用户服务协议</text>
+  <text>本小程序提供已发布企业产品、海报和联系资料的浏览服务，查看无需登录。</text>
+  <view class="terms-section">
+    <text class="terms-heading">目录资料</text>
+    <text>目录及图片由企业维护，以当前发布状态为准。未经许可，不得复制、转发或用于未经授权的用途。</text>
+  </view>
+</view>

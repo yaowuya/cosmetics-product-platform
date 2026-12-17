@@ -18,6 +18,7 @@ export const router = createRouter({
     {path:'/cases/:id',component:()=>import('./pages/ItemEditor.vue'),props:route=>({id:route.params.id,kind:'case'}),meta:{edit:true}},
     {path:'/items/:id/history',component:()=>import('./pages/ItemEditor.vue'),props:route=>({id:route.params.id,history:true}),meta:{edit:true}},
     {path:'/accounts',component:()=>import('./pages/Governance.vue'),meta:{audit:true}},
+    {path:'/visitor-accounts',component:()=>import('./pages/VisitorAccounts.vue'),meta:{manage:true}},
     {path:'/:pathMatch(.*)*',redirect:'/'},
   ],
 });
@@ -30,4 +31,5 @@ router.beforeEach(async to=>{
   if(to.meta.publish && !account.value?.can_publish) return {name:'desk'};
   if(to.meta.edit && !account.value?.can_edit) return {name:'desk'};
   if(to.meta.audit && !account.value?.can_edit && !account.value?.can_manage) return {name:'desk'};
+  if(to.meta.manage && !account.value?.can_manage) return {name:'desk'};
 });

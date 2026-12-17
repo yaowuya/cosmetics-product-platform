@@ -152,9 +152,10 @@ def _https_origin(value: str) -> str:
     return f"https://{authority}" + (f":{port}" if port not in {None, 443} else "")
 
 
-def _fetch(origin: str, route: str) -> httpx.Response:
+def _fetch(origin: str, route: str, token: str | None = None) -> httpx.Response:
     assert route.startswith("/api/public/") and not route.startswith("//")
-    return httpx.get(origin + route, timeout=10, follow_redirects=False)
+    headers = {"Authorization": f"Bearer {token}"} if token else None
+    return httpx.get(origin + route, headers=headers, timeout=10, follow_redirects=False)
 
 
 def test_clean_host():
@@ -168,21 +169,24 @@ def test_clean_host():
     bundle = Path(info["encrypted_bundle"])
     with bundle.open("rb") as stream:
         assert file_digest(stream, "sha256").hexdigest() == info["bundle_sha256"]
-    # An operator supplies scoped evidence from the real authorized editor sessions separately;
-    # this HTTP probe checks anonymous behavior and does not collect session secrets itself.
+    # Operator evidence covers private revisions. Visitor reads use a separate, scoped token per approved host.
     evidence = info["verified_private_evidence"]
     assert evidence["draft_sha256"] == evidence["restored_draft_sha256"]
     assert evidence["history_sha256"] == evidence["restored_history_sha256"]
     assert evidence["recovery_point"] == info["recovery_point"] and evidence["operator_confirmed"] is True
-    source, restored, second = origins
+    tokens = [os.environ.get(f"FP_RECOVERY_{name}_VISITOR_TOKEN") for name in ("SOURCE", "RESTORED", "SECOND")]
+    assert all(bool(token) for token in tokens), "BLOCKED: set scoped visitor tokens in the acceptance test process"
     expected = info["source_product"]
-    for host in (source, restored):
-        detail = _fetch(host, f"/api/public/products/{expected['id']}")
+    for host, token in zip(origins[:2], tokens[:2]):
+        product = f"/api/public/products/{expected['id']}"
+        assert _fetch(host, product).status_code == 401
+        assert _fetch(host, expected["media_path"]).status_code == 401
+        detail = _fetch(host, product, token)
         assert detail.status_code == 200 and detail.json()["body"]["name"] == expected["name"]
-        photo = _fetch(host, expected["media_path"])
+        photo = _fetch(host, expected["media_path"], token)
         assert photo.status_code == 200 and sha256(photo.content).hexdigest() == expected["media_sha256"]
-        assert _fetch(host, info["private_media_path"]).status_code == 404
+        assert _fetch(host, info["private_media_path"], token).status_code == 404
     foreign = info["second_product"]
-    detail = _fetch(second, f"/api/public/products/{foreign['id']}")
+    detail = _fetch(origins[2], f"/api/public/products/{foreign['id']}", tokens[2])
     assert detail.status_code == 200 and detail.json()["body"]["name"] == foreign["name"]
     assert detail.json()["body"]["name"] != expected["name"]

@@ -109,7 +109,9 @@ def test_live_projection(mysql_engine, monkeypatch, tmp_path):
             with Image.open(BytesIO(generated.content)) as image:
                 assert image.size == (320, 320)
             validator = {"If-None-Match": generated.headers["etag"]}
-            assert visitor.get(fallback, headers=validator).status_code == 304
+            fresh = visitor.get(fallback, headers=validator)
+            assert fresh.status_code == 304 and fresh.content == b""
+            assert fresh.headers["cache-control"] == "private, no-cache"
             for withdrawn in (thumbnail_url, variant_url, detail_url):
                 assert visitor.get(withdrawn).status_code == 404
             assert visitor.get(cover_url).content == images["green"][1]
@@ -126,7 +128,7 @@ def test_live_projection(mysql_engine, monkeypatch, tmp_path):
                 db.execute(text("UPDATE content_item SET live_id=NULL WHERE id=:i"), {"i": product})
             withdrawn_fallback = visitor.get(fallback, headers=validator)
             assert withdrawn_fallback.status_code == 404
-            assert withdrawn_fallback.headers["cache-control"] == "no-store"
+            assert withdrawn_fallback.headers["cache-control"] == "private, no-store"
     finally:
         with mysql_engine.begin() as db:
             for ident in (product, missing, case, directory):

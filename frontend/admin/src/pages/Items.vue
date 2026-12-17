@@ -6,11 +6,13 @@ import 'element-plus/es/components/drawer/style/css';
 import ItemEditor from './ItemEditor.vue';
 import ItemDetails from './ItemDetails.vue';
 import { message, rows, text, withQuery, type CatalogNode, type Item, type Page, type Receipt } from '../../../shared/contracts.ts';
+import { getProductTemplate } from '../../../shared/product-presentation.ts';
 import { affectedCaseLabel, canArchive, canDelete, draftImage, nodePath, type AffectedCase } from '../editor.ts';
 import { account, request } from '../session.ts';
 import { readAttempts } from '../batch.ts';
 import Batch from '../panels/Batch.vue';
 import Release from '../panels/Release.vue';
+import { productIdentifiers } from './item-fields.ts';
 
 const props=defineProps<{kind:'product'|'case'}>();
 const product=computed(()=>props.kind==='product');
@@ -26,8 +28,18 @@ const selectedIds=computed(()=>new Set(checked.value.map(row=>row.id)));
 const pendingCount=ref(0);
 let generation=0;
 function label(item:Item){return text(item.summary?.name??item.summary?.product_name??item.draft?.name??item.live?.name??item.draft?.product_name??item.live?.product_name,'未命名草稿');}
-function subtitle(item:Item){const field=item.kind==='product'?'formula_no':'brand_name';return text(item.summary?.[field]??(item.draft??item.live)?.[field]);}
-function photo(item:Item){const b=item.draft??item.live;return draftImage(item,item.kind==='product'?b?.cover_asset_id:b?.image_asset_id,{});}
+function subtitle(item:Item){
+ const body={...(item.draft??item.live),...item.summary};
+ if(item.kind!=='product')return text(body.brand_name);
+ const {codes}=productIdentifiers(body), query=filters.q.toLowerCase();
+ const primary=codes.find(code=>query&&code.toLowerCase().includes(query))??codes[0]??'';
+ return codes.length>1?`${primary} 等 ${codes.length} 条`:primary;
+}
+function photo(item:Item){
+ const body=item.draft??item.live??{};
+ const key=item.kind==='product'?(getProductTemplate(body)==='standard'?'cover_asset_id':'thumbnail_asset_id'):'image_asset_id';
+ return draftImage(item,body[key],{});
+}
 function status(row:Item){return row.archived_at?'已归档':row.live_id?'已上线':row.has_history?'已下架':'从未上线';}
 function address(n:number,size=20){return withQuery(`/api/admin/${collection.value}`,{...filters,page:n,page_size:size});}
 function readPending(){pendingCount.value=account.value?.can_publish?readAttempts(account.value.id).length:0;}
@@ -113,8 +125,8 @@ onMounted(()=>{void load();if(product.value)void loadNodes();});
    <Release v-if="publishTarget" :key="publishTarget.id" ref="directRelease" :item="publishTarget" :title="label(publishTarget)"
      direct @cancel="cancelRelease" @published="onPublished" />
  </el-dialog>
- <section class="panel table-frame"><div class="section-head"><h2>{{product?'产品列表':'案例列表'}}</h2><small>共 {{total}} {{product?'款':'条'}}</small></div>
- <form @submit.prevent="search"><div :class="['list-filters',{'case-list':!product}]"><label class="field">搜索{{product?'产品':'案例'}}<input v-model.trim="filters.q" :placeholder="product?'产品名称或配方编号':'品牌名或案例产品名'" type="search" @search="search" @change="search"></label>
+ <section class="panel table-frame admin-list-surface"><div class="section-head"><h2>{{product?'产品列表':'案例列表'}}</h2><small>共 {{total}} {{product?'款':'条'}}</small></div>
+ <form @submit.prevent="search"><div :class="['list-filters',{'case-list':!product}]"><label class="field">搜索{{product?'产品':'案例'}}<input v-model.trim="filters.q" :placeholder="product?'产品名称或编码':'品牌名或案例产品名'" type="search" @search="search" @change="search"></label>
  <label v-if="product" class="field">展示分类<select v-model="filters.node_id" @change="search"><option value="">全部分类</option><option v-for="node in nodes" :key="node.id" :value="node.id">{{nodePath(nodes,node.id)}}</option></select></label>
  <label class="field">线上状态<select v-model="filters.state" @change="search"><option value="">全部线上状态</option><option value="online">已上线</option><option value="offline">未上线 / 已下架</option><option value="archived">已归档</option></select></label><label class="field">草稿状态<select v-model="filters.has_draft" @change="search"><option value="">不限草稿状态</option><option value="true">有草稿</option><option value="false">无草稿</option></select></label></div>
  <div class="filter-foot"><small>名称与分类以已存草稿为准；没有草稿时显示最近资料。</small><div class="toolbar"><button type="submit" class="btn small">查询</button><button type="button" class="btn small" @click="filterTo(true)">线上有草稿</button><button type="button" class="btn small" @click="filterTo()">清除筛选</button></div></div></form>
@@ -123,14 +135,15 @@ onMounted(()=>{void load();if(product.value)void loadNodes();});
  <small v-if="product" class="filter-note">更改筛选会清空勾选。{{account?.can_publish?'':'当前账号不能发布，请联系有发布权限的同事。'}}</small>
  <el-table :data="list" row-key="id" :empty-text="loading?'正在加载…':product?'没有符合条件的产品，请更换搜索词或清除筛选。':'没有符合条件的案例。'">
    <el-table-column v-if="product" label="选择" width="46"><template #default="{row}"><input type="checkbox" :aria-label="`选择${label(row)}`" :checked="selectedIds.has(row.id)" @change="mark(row,($event.target as HTMLInputElement).checked)"></template></el-table-column>
-   <el-table-column :label="product?'产品 / 配方编号':'客户品牌 / 案例产品'" min-width="200"><template #default="{row}"><div class="item-name"><img v-if="photo(row)" :src="photo(row)" alt=""/><div><button type="button" class="item-title" :data-item-id="row.id" @click="openItemDialog(row.id,'view')">{{label(row)}}</button><small>{{subtitle(row)}}</small></div></div></template></el-table-column>
+   <el-table-column :label="product?'产品 / 编码':'客户品牌 / 案例产品'" min-width="200"><template #default="{row}"><div class="item-name"><img v-if="photo(row)" :src="photo(row)" alt=""/><div><button type="button" class="item-title" :data-item-id="row.id" @click="openItemDialog(row.id,'view')">{{label(row)}}</button><small>{{subtitle(row)}}</small></div></div></template></el-table-column>
    <el-table-column v-if="product" label="展示分类" min-width="210"><template #default="{row}">{{row.place_ids.map((id:string)=>nodePath(nodes,id)).join('、')||'—'}}</template></el-table-column>
    <el-table-column label="线上状态" width="95"><template #default="{row}"><span :class="['pill',{live:row.live_id}]">{{status(row)}}</span></template></el-table-column>
    <el-table-column label="草稿状态" width="82"><template #default="{row}"><span :class="['pill',{warn:row.draft}]">{{row.draft?'有草稿':'无草稿'}}</span></template></el-table-column>
    <el-table-column label="操作" min-width="218"><template #default="{row}"><div class="actions">
      <button type="button" class="btn small" @click="openItemDialog(row.id,'view')">查看</button>
      <button v-if="!row.archived_at" type="button" class="btn small" @click="openItemDialog(row.id)">编辑</button>
-     <RouterLink v-if="!row.archived_at&&(row.draft||row.live_id)" :to="`/${collection}/${row.id}`" class="btn link small">H5 预览</RouterLink>
+     <!-- H5 的公开案例已下线；案例有草稿时才提供预览。 -->
+     <RouterLink v-if="!row.archived_at&&(row.draft||(product&&row.live_id))" :to="`/${collection}/${row.id}`" class="btn link small">H5 预览</RouterLink>
      <button v-if="!row.archived_at" type="button" class="btn small" :disabled="loading||!account?.can_publish||!row.draft" @click="openRelease(row)">发布</button>
      <button v-if="row.live_id" class="btn small" :disabled="!account?.can_publish" @click="retire(row,'unlist')">下架</button><button v-if="canArchive(row)" class="btn small" :disabled="!account?.can_publish" @click="retire(row,'archive')">归档</button>
      <button v-if="canDelete(row)" class="btn small" @click="retire(row,'delete')">删除草稿</button><RouterLink v-if="row.has_history" :to="`/items/${row.id}/history`" class="btn link small">历史版本</RouterLink>

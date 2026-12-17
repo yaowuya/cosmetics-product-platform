@@ -214,21 +214,16 @@ export async function runProducts(h) {
     }
     return detail;
   }
+  /** H5 公开案例页已下线；公开可见性改为在同源页面里直接读取真实公开接口。 */
   async function publicCase(row) {
     const name = row.draft.product_name;
-    await uiGet(V2, '/api/public/cases', { page: '1' }, () => h.open(V2, '/cases'));
-    const input = V2.locator('.h5-search input');
-    const data = await uiGet(V2, '/api/public/cases', { q: name, page: '1' }, async () => {
-      if ((await input.inputValue()) !== name) await input.fill(name);
-      else await button(V2.locator('.case-filters'), '精选案例').click();
-    });
-    assert.ok(data.items.some(x => x.id === row.id), '关联案例在品牌案例列表中不可见');
-    const detail = await uiGet(V2, `/api/public/cases/${row.id}`, {}, () => V2.locator(`.case-card[href="/cases/detail?id=${row.id}"]`).click());
-    await V2.locator('.detail-view').getByText(name, { exact: true }).waitFor();
-    await V2.locator('.detail-view').getByText(row.draft.highlight, { exact: true }).waitFor();
+    await h.open(V2, '/');
+    const data = await uiGet(V2, '/api/public/cases', { q: name, page: '1' }, () =>
+      V2.evaluate(q => fetch(`/api/public/cases?q=${encodeURIComponent(q)}&page=1`), name));
+    assert.ok(data.items.some(x => x.id === row.id), '关联案例在公开案例接口中不可见');
+    const detail = await uiGet(V2, `/api/public/cases/${row.id}`, {}, () => V2.evaluate(id => fetch(`/api/public/cases/${id}`), row.id));
     assert.ok(detail.id === row.id && ['brand_name','product_name','highlight','description'].every(k => detail.body[k] === row.draft[k]), '公开案例并非发布时的原文');
     assert.ok(matchesMedia(detail.body.image_asset_url, row.draft.image_asset_id), '关联案例图片不是本案例的发布图');
-    assert.equal(await V2.locator('.detail-view a[href*="/products"]').count(), 0, '案例详情仍有指向产品的跳转');
     return detail;
   }
   async function selectRows(page, selected) {

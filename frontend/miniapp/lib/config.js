@@ -1,8 +1,8 @@
-/** Reviewer, release and local builds never inherit one another's destination. */
+/** Set each WeChat environment's origin explicitly. */
 const ORIGINS = Object.freeze({
-  develop: 'https://127.0.0.1:5145', // The simulator also requires HTTPS for remote images.
+  develop: 'https://www.zhongwuya.site',
   trial: 'https://www.zhongwuya.site',
-  release: '',
+  release: 'https://www.zhongwuya.site',
 });
 
 const ENVIRONMENTS = ['develop', 'trial', 'release'];
@@ -34,4 +34,14 @@ function resolveOrigin(version, origins = ORIGINS) {
   return `https://${host}`;
 }
 
-module.exports = { resolveOrigin };
+/** 原生公开请求使用当前微信版本配置的 HTTPS 源。 */
+function getPublicOrigin(platform) {
+  try {
+    const origin = resolveOrigin(platform.getAccountInfoSync().miniProgram.envVersion);
+    return origin.startsWith('https://') ? origin : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+module.exports = { resolveOrigin, getPublicOrigin };

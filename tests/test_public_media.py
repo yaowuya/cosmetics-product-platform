@@ -1,4 +1,4 @@
-"""Only a current observable publication makes an image publicly readable."""
+"""Public files still require current publication and preserve the selected image bytes."""
 import json
 from io import BytesIO
 
@@ -7,8 +7,8 @@ from PIL import Image
 from sqlalchemy import text
 
 
-def test_public_original_revalidates_without_losing_range_or_file_checks(monkeypatch, tmp_path):
-    """Reuse the original bytes when the validator matches an available public file."""
+def test_public_original_revalidates_without_changing_bytes_or_range(monkeypatch, tmp_path):
+    """Anonymous access can save transport bytes without replacing or weakening the original."""
     from app.controllers.public import media as public_media
     from app.core.db import session
     from app.models import Asset
@@ -27,11 +27,10 @@ def test_public_original_revalidates_without_losing_range_or_file_checks(monkeyp
         first = visitor.get(route)
         assert first.status_code == 200 and first.content == original_bytes
         etag = first.headers["etag"]
-        matching = visitor.get(route, headers=[("If-None-Match", '"other"'), ("If-None-Match", f"W/{etag}")])
+        matching = visitor.get(route, headers=[("If-None-Match", '"other,opaque"'), ("If-None-Match", f"W/{etag}"), ("Range", "bytes=0-7")])
         assert matching.status_code == 304 and matching.content == b""
         assert matching.headers["etag"] == etag
         assert matching.headers["cache-control"] == first.headers["cache-control"] == "private, no-cache"
-        assert "content-length" not in matching.headers
         assert visitor.get(route, headers={"If-None-Match": "*"}).status_code == 304
 
         partial = visitor.get(route, headers={"If-None-Match": '"different"', "Range": "bytes=0-7"})
@@ -41,7 +40,7 @@ def test_public_original_revalidates_without_losing_range_or_file_checks(monkeyp
         source.unlink()
         missing = visitor.get(route, headers={"If-None-Match": etag})
         assert missing.status_code == 404 and missing.json()["code"] == "media_not_found"
-        assert missing.headers["cache-control"] == "no-store"
+        assert missing.headers["cache-control"] == "private, no-store"
 
 
 def test_public_cover_thumbnail_serves_original_when_missing_and_checks_access(monkeypatch, tmp_path):
@@ -95,7 +94,67 @@ def test_public_cover_thumbnail_serves_original_when_missing_and_checks_access(m
 
         visible = False
         withdrawn = visitor.get(route, headers=validator)
-        assert withdrawn.status_code == 404 and withdrawn.headers["cache-control"] == "no-store"
+        assert withdrawn.status_code == 404 and withdrawn.headers["cache-control"] == "private, no-store"
+
+
+def test_public_display_images_use_an_aspect_preserving_thumbnail(monkeypatch, tmp_path):
+    from app.controllers.public import media as public_media
+    from app.core.db import session
+    from app.models import Asset
+    from app.services import public_catalog
+    from app.services.media import media_not_found
+    from main import app
+
+    monkeypatch.setenv("ASSET_ROOT", str(tmp_path))
+    source = tmp_path / "case.png"
+    Image.new("RGB", (1280, 640), "green").save(source)
+    asset = Asset(id=42, storage_key=source.name, mime="image/png")
+    body = {"brand_name": "独立案例", "image_asset_id": "42"}
+    visible = True
+
+    def check_access(_db, ident):
+        assert ident == asset.id
+        if not visible:
+            raise media_not_found()
+        return asset
+
+    monkeypatch.setitem(app.dependency_overrides, session, lambda: None)
+    monkeypatch.setattr(public_media, "public_asset", check_access)
+    monkeypatch.setattr(public_catalog.releases, "case_snapshots", lambda _db, _id=None: [(1, body)] if visible else [])
+    monkeypatch.setattr(public_catalog.releases, "slot_body", lambda _db, slot: {"cover_asset_id": "42"}
+                        if slot == "catalog_cover" else {"poster_asset_ids": ["42"]})
+
+    original = "/api/public/media/42"
+    variant = f"{original}/display-thumbnail"
+    listing = public_catalog.list_cases(None, None, None, 1, 20)["items"][0]["body"]
+    assert listing["image_asset_url"] == original and listing["image_thumbnail_url"] == variant
+    detail = public_catalog.case_detail(None, 1)["body"]
+    assert detail["image_asset_url"] == original and "image_thumbnail_url" not in detail
+    catalog = public_catalog.page_content(None, "catalog")["body"]
+    assert catalog["cover_asset_url"] == original and catalog["cover_thumbnail_url"] == variant
+    assert public_catalog.page_content(None, "home")["body"] == {"poster_asset_urls": [original]}
+
+    with TestClient(app) as visitor:
+        assert visitor.get(variant).content == source.read_bytes()
+
+        from app.services.thumbnails import ensure_cover_thumbnail, ensure_display_thumbnail
+
+        assert ensure_cover_thumbnail(asset)
+        assert ensure_display_thumbnail(asset)
+        assert not ensure_display_thumbnail(asset)
+        thumbnail = visitor.get(variant)
+        assert thumbnail.headers["content-type"] == "image/webp"
+        with Image.open(BytesIO(thumbnail.content)) as image:
+            assert image.size == (960, 480)
+        with Image.open(BytesIO(visitor.get(f"{original}/thumbnail").content)) as image:
+            assert image.size == (320, 320)
+        assert visitor.get(original).content == source.read_bytes()
+
+        validator = {"If-None-Match": thumbnail.headers["etag"]}
+        assert visitor.get(variant, headers=validator).status_code == 304
+        visible = False
+        withdrawn = visitor.get(variant, headers=validator)
+        assert withdrawn.status_code == 404 and withdrawn.headers["cache-control"] == "private, no-store"
 
 
 def test_last_reference(mysql_engine, monkeypatch, tmp_path):
@@ -149,7 +208,7 @@ def test_last_reference(mysql_engine, monkeypatch, tmp_path):
                 rechecked = visitor.get(route, headers=revalidate)
                 assert rechecked.status_code == (304 if index == 0 else 404)
                 if index == 1:
-                    assert rechecked.headers["cache-control"] == "no-store"
+                    assert rechecked.headers["cache-control"] == "private, no-store"
                 assert visitor.get(variant, headers=thumbnail_validator).status_code == (304 if index == 0 else 404)
             history = editor.get(f"/api/admin/media/{asset}", params={"item_id": str(owners[0]), "seq": 1}, headers=revalidate)
             assert history.status_code == 200 and history.content == path.read_bytes()

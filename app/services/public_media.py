@@ -4,18 +4,17 @@ from sqlalchemy.orm import Session
 from app.models import Asset, ContentItem, Release
 from app.repositories import public_catalog as releases
 from app.repositories.media import get_asset
-from app.schemas.content import effective_product_body
+from app.schemas.content import visible_product_images
 from app.services.directory import active_directory
 from app.services.media import asset_ids, media_not_found
-from app.services.public_catalog import CASE_FIELDS, PRODUCT_CARD, PRODUCT_DETAIL
+from app.services.public_catalog import CASE_FIELDS
 
 
 def _visible_body(db: Session, item: ContentItem, version: Release, nodes: dict[str, dict] | None) -> dict | list | None:
     if item.kind == "product":
         if not releases.has_eligible_placement(db, version.id, nodes or ()):
             return None
-        fields = PRODUCT_CARD + PRODUCT_DETAIL
-        body = effective_product_body(version.body)
+        return visible_product_images(version.body)
     elif item.kind == "case":
         fields = CASE_FIELDS
         body = version.body

@@ -1,4 +1,4 @@
-"""Anonymous HTTP endpoints for published pages, the product directory and cases."""
+"""Deliver current published pages, products and cases without a visitor session."""
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
