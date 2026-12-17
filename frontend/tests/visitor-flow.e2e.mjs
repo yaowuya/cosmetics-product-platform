@@ -45,22 +45,6 @@ try {
   });
 
   await check('VISITOR-PHONE-ONLY', async () => {
-    await h.open(h.V, '/catalog');
-    await h.V.getByRole('textbox', { name: '访问账号' }).waitFor();
-    const loginInput = field(h.V, '访问账号');
-    await field(h.V, '访问密码').fill('012345');
-    const fromVisitor = h.events.length;
-    for (const invalid of ['reader', '138 0013 8000', '138-0013-8000', '138001380001', '+8613800138000']) {
-      await loginInput.fill('');
-      await loginInput.focus();
-      await h.V.keyboard.insertText(invalid);
-      assert.equal(await loginInput.inputValue(), invalid);
-      await button(h.V, '登录').click();
-      const alert = h.V.getByRole('alert');
-      await alert.waitFor();
-      assert.equal(await alert.textContent(), '请填写手机号和六位数字密码。');
-    }
-    assert.equal(h.events.slice(fromVisitor).some(event => event.path === '/api/public/access/login'), false);
     await h.open(h.A, '/admin/visitor-accounts');
     await button(h.A, '开通访问账号').click();
     const form = h.A.getByRole('dialog', { name: '开通访问账号' });
@@ -71,7 +55,7 @@ try {
     assert.equal(await form.getByRole('alert').textContent(), '请输入 11 位手机号。');
     assert.equal(h.events.slice(fromManager).some(event => event.method === 'POST' && event.path === '/api/admin/visitor-accounts'), false);
     await button(form, '取消').click();
-    return 'H5 登录页与管理端开通表单都拒绝非手机号账号，且没有发出请求。';
+    return '管理端开通表单仍拒绝非手机号账号，且没有发出请求。';
   });
 
   await check('VISITOR-PUBLISH-SETUP', async () => {
@@ -79,14 +63,14 @@ try {
     product = await h.createProduct(h.E, { name, code: `${h.prefix}-01`, places: [place] });
     await h.publishRow(h.P, 'products', product.id);
     published = true;
-    assert.equal((await h.V.request.get(`${base}/api/public/products/${product.id}`)).status(), 401);
+    assert.equal((await h.V.request.get(`${base}/api/public/products/${product.id}`)).status(), 200);
     await h.open(h.E, `/admin/products/${product.id}`);
     await button(h.E, '线上版本').click();
     const live = h.E.frameLocator('iframe[title="线上 H5"]');
     await live.getByText(name, { exact: true }).first().waitFor();
     const image = await live.locator('img.detail-photo').first().getAttribute('src');
     assert.ok(image?.startsWith('/api/admin/media/') && image.includes('&seq='));
-    return '经编辑和发布页面创建合成商品；匿名详情拒绝，编辑者以独立权限预览线上版本及其图片。';
+    return '经编辑和发布页面创建合成商品；匿名详情可读，编辑者以独立权限预览后台版本及其图片。';
   });
 
   await check('VISITOR-DIRECTORY-ICON-CANCEL', async () => {
@@ -126,33 +110,27 @@ try {
     visitor = await h.issueVisitor(` ${phone} `, '012345');
     assert.equal(visitor.login, phone);
     assert.ok(!visitor.enabled, 'New visitor must require manual enablement');
-    await h.loginVisitor(h.V, visitor, route, 403);
-    await h.V.screenshot({ path: path.join(h.box, 'visitor-h5-login.png'), animations: 'disabled' });
+    await h.open(h.V, route);
+    assert.equal(await h.V.getByRole('textbox', { name: '访问账号' }).count(), 0);
     await h.enableVisitor(visitor, true);
     await h.A.screenshot({ path: path.join(h.box, 'visitor-admin-list.png'), animations: 'disabled' });
-    await h.loginVisitor(h.V, { ...visitor, login: ` ${visitor.login} ` }, route);
     await h.V.getByText(name, { exact: true }).first().waitFor();
     await h.V.locator('img.detail-photo').first().waitFor();
     await h.V.waitForFunction(() => document.querySelector('img.detail-photo')?.naturalWidth > 0);
     const image = await h.V.locator('img.detail-photo').first().getAttribute('src');
     assert.ok(image?.startsWith('/api/public/media/'));
-    assert.equal((await h.S.request.get(base + image)).status(), 401);
-    assert.equal((await h.V.request.get(base + image)).status(), 200);
-    return '停用账号被拒，手动启用后还原同一商品直链并实际加载授权图片。';
+    const first = await h.V.request.get(base + image);
+    assert.equal(first.status(), 200);
+    const replay = await h.V.request.get(base + image, { headers: { 'If-None-Match': first.headers().etag } });
+    assert.equal(replay.status(), 304);
+    assert.equal((await replay.body()).length, 0);
+    return '新访客无需账号打开详情原图；未变化的图片重验返回空体 304。';
   });
 
   await check('VISITOR-H5-ALIAS-DIRECT', async () => {
     await h.open(h.V2, `/Products/?id=${product.id}`);
-    await h.V2.getByRole('textbox', { name: '访问账号' }).waitFor();
-    const login = new URL(h.V2.url());
-    assert.equal(login.pathname, '/login');
-    assert.equal(login.searchParams.get('next'), route);
-    await field(h.V2, '访问账号').fill(visitor.login);
-    await field(h.V2, '访问密码').fill(visitor.pin);
-    await h.observe(h.V2, 'POST', '/api/public/access/login', () => button(h.V2, '登录').click(), 200);
-    await h.V2.waitForURL(base + route);
     await h.V2.getByText(name, { exact: true }).first().waitFor();
-    return '带大写和末尾斜杠的商品直链会提示登录，登录后回到同一商品。';
+    return '带大写和末尾斜杠的商品直链也不需要登录。';
   });
 
   await check('VISITOR-H5-SHARE-AND-CATALOG-RETURN', async () => {
@@ -164,10 +142,6 @@ try {
       await page.clock.setFixedTime(new Date(Date.now() + 7 * 24 * 60 * 60_000));
       await page.goto(source);
       await page.getByRole('link', { name: '打开产品分享' }).click();
-      await page.getByRole('textbox', { name: '访问账号' }).waitFor();
-      await field(page, '访问账号').fill(visitor.login);
-      await field(page, '访问密码').fill(visitor.pin);
-      await h.observe(page, 'POST', '/api/public/access/login', () => button(page, '登录').click(), 200);
       await page.getByRole('heading', { name, exact: true }).waitFor();
       await button(page, '返回产品目录').click();
       await page.waitForURL(`${base}/catalog`);
@@ -186,13 +160,12 @@ try {
     } finally {
       await page.context().close();
     }
-    return '设备时钟快七天仍可从跨站分享登录并返回 H5 目录，目录内查看商品后返回保留板块和搜索词。';
+    return '设备时钟快七天仍可从跨站分享直达详情并返回 H5 目录，目录内查看商品后返回保留板块和搜索词。';
   });
 
   await check('VISITOR-WEB-LIVE-PREVIEW', async () => {
     const showLive = async route => {
       await button(h.E, '线上版本').click();
-      await h.E.getByText(/需要访客账号/).waitFor();
       const live = h.E.locator('iframe[title="线上 H5"]');
       await live.waitFor();
       assert.equal(new URL(await live.getAttribute('src'), base).href, base + route);
@@ -203,11 +176,6 @@ try {
     const draft = h.E.frameLocator('iframe[title="已保存目录草稿预览"]');
     await draft.getByText(boardName, { exact: true }).waitFor();
     const catalog = await showLive('/catalog');
-    await catalog.getByRole('textbox', { name: '访问账号' }).waitFor();
-    assert.equal((await h.E.request.get(`${base}/api/public/catalog`)).status(), 401);
-    await field(catalog, '访问账号').fill(visitor.login);
-    await field(catalog, '访问密码').fill(visitor.pin);
-    await h.observe(h.E, 'POST', '/api/public/access/login', () => button(catalog, '登录').click(), 200);
     await button(catalog, boardName).waitFor();
     await button(h.E, '编辑预览').click();
     await draft.locator('.preview-stamp').waitFor();
@@ -243,20 +211,17 @@ try {
     await qrLive.waitFor();
     assert.equal(await qrLive.getAttribute('src'), `/api/public/media/${qr.id}`);
     await qrLive.evaluate(image => image.decode());
-    return '目录、首页海报、目录封面和联系配置打开真实 H5，管理会话仍需独立访客登录，目录草稿预览保持可用。';
+    return '目录、首页海报、目录封面和联系配置打开真实 H5，公开页面不需独立访客登录，授权草稿预览保持可用。';
   });
 
   await check('VISITOR-H5-REVOKE', async () => {
     await h.enableVisitor(visitor, false);
     for (const read of [h.V, h.V2]) {
-      assert.equal((await read.request.get(`${base}/api/public/products/${product.id}`)).status(), 401);
+      assert.equal((await read.request.get(`${base}/api/public/products/${product.id}`)).status(), 200);
       await h.open(read, route);
-      await read.getByRole('textbox', { name: '访问账号' }).waitFor();
-      assert.equal(await read.getByText(name, { exact: true }).count(), 0);
+      await read.getByText(name, { exact: true }).first().waitFor();
     }
     await h.enableVisitor(visitor, true);
-    await h.loginVisitor(h.V, visitor, route);
-    await h.loginVisitor(h.V2, visitor, route);
     const row = h.A.getByRole('row').filter({ has: h.A.getByText(visitor.login, { exact: true }) });
     await button(row, '重置密码').click();
     const form = h.A.getByRole('dialog', { name: '重置访问密码' });
@@ -265,11 +230,8 @@ try {
     const pin = (await result.locator('.issued-pin').textContent())?.trim();
     assert.ok(/^[0-9]{6}$/.test(pin || '') && pin !== visitor.pin, 'Expected a different PIN after reset');
     await button(result, '完成').click();
-    for (const read of [h.V, h.V2]) assert.equal((await read.request.get(`${base}/api/public/access/me`)).status(), 401);
-    await h.loginVisitor(h.V, visitor, route, 401);
-    await h.loginVisitor(h.V, { ...visitor, pin }, route);
-    await h.V.getByText(name, { exact: true }).first().waitFor();
-    return '停用与重置撤销两个独立 H5 会话，重置只在本次回显，新密码可访问原商品。';
+    assert.equal((await h.V.request.get(`${base}/api/public/products/${product.id}`)).status(), 200);
+    return '停用与重置仍可在用户管理操作，但不再影响公开图册。';
   });
 } catch (error) {
   console.error('Visitor browser run stopped:', error.name, error.message.split('\n')[0]);

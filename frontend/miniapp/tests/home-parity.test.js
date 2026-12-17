@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
 const { extname, resolve } = require('node:path');
-const { resolveOrigin } = require('../lib/config');
 
 const root = resolve(__dirname, '..');
 const catalogUrl = '/pages/catalog/index';
@@ -12,22 +11,18 @@ const markup = route => readFileSync(resolve(root, 'pages', route, 'index.wxml')
 function mount(t, route, response) {
   const requests = [];
   const switches = [];
+  const relaunches = [];
   const originalWx = global.wx;
   const originalPage = global.Page;
   const script = resolve(root, 'pages', route, 'index.js');
   let page;
   global.wx = {
     getAccountInfoSync: () => ({ miniProgram: { envVersion: 'develop' } }),
-    getStorageSync: () => ({ origin: resolveOrigin('develop'), token: 'T'.repeat(43), expiresAt: new Date(Date.now() + 60000).toISOString() }),
     request({ url, success }) {
-      const path = new URL(url).pathname;
-      if (path === '/api/public/access/me') {
-        success({ statusCode: 200, data: { login: 'home-test' } });
-        return;
-      }
-      requests.push(path);
+      requests.push(new URL(url).pathname);
       success(response ? { statusCode: 200, data: response } : { statusCode: 404, data: {} });
     },
+    reLaunch({ url }) { relaunches.push(url); },
     switchTab(options) {
       switches.push(options);
       options.success?.();
@@ -49,14 +44,17 @@ function mount(t, route, response) {
   });
   delete require.cache[script];
   require(script);
-  return { page, requests, switches };
+  return { page, requests, switches, relaunches };
 }
 
-test('home opens without calling the public API', async t => {
-  const { page, requests } = mount(t, 'home');
+test('anonymous home cold start renders packaged content without a request or redirect', async t => {
+  const { page, requests, switches, relaunches } = mount(t, 'home');
   await page.onLoad?.();
   await page.onShow?.();
+  assert.ok(page.data.productLines.length);
   assert.deepEqual(requests, []);
+  assert.deepEqual(switches, []);
+  assert.deepEqual(relaunches, []);
 });
 
 test('home ships the same 26 photos within the WeChat image budget', t => {

@@ -54,7 +54,7 @@ test('catalog renders both directory image variants as white square contain', ()
   assert.match(read('pages/catalog/index.wxss'),/access-image\.product-thumb\s*\{[^}]*background:\s*#fff\b/);
 });
 
-test('project imports as eight native pages with four tab entries, without package dependencies', () => {
+test('project registers the public native pages and four tabs without a login screen', () => {
   const config = json('project.config.example.json');
   assert.equal(config.appid,'touristappid');
   assert.equal(config.compileType,'miniprogram');
@@ -66,13 +66,14 @@ test('project imports as eight native pages with four tab entries, without packa
   assert.equal(app.lazyCodeLoading,'requiredComponents');
   assert.deepEqual(app.tabBar.list.map(item=>item.text),['首页','热门新品','产品目录','联系我们']);
   assert.deepEqual(app.tabBar.list.map(item=>item.pagePath),['home','hot-new','catalog','contact'].map(name=>`pages/${name}/index`));
-  assert.deepEqual(app.pages.map(route=>route.split('/')[1]),['home','hot-new','catalog','product','cases','case','contact','login','agreement','privacy']);
+  assert.deepEqual(app.pages.map(route=>route.split('/')[1]),['home','hot-new','catalog','product','cases','case','contact','agreement','privacy']);
   for (const route of app.pages) {
     assert.equal(existsSync(resolve(root,`${route}.js`)),true,route);
     assert.equal(existsSync(resolve(root,`${route}.wxss`)),true,route);
     assert.ok(json(`${route}.json`).navigationBarTitleText,route);
     const wxml = read(`${route}.wxml`);
     assert.doesNotMatch(wxml,/<web-view\b/);
+    assert.doesNotMatch(wxml,/visitorLoaded|visitorReady|visitorMessage|onVisitor(?:Retry|Logout)/);
     let registered;
     const savedPage = global.Page;
     global.Page = definition => { registered = definition; };

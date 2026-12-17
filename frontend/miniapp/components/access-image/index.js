@@ -1,7 +1,7 @@
-const { getVisitorAccess } = require('../../lib/visitor-access');
+const { downloadPublicMedia, removeTempFile } = require('../../lib/public-media');
 const { imageUsesWebp } = require('../../lib/image-format');
 
-/** Render only locally downloaded authorized bytes, retaining the source as the parent's event identity. */
+/** 远程图片使用本次下载的临时文件，事件继续携带源地址供页面识别。 */
 Component({
   properties: {
     source: { type: String, observer: 'refresh' },
@@ -19,7 +19,7 @@ Component({
       this._version = (this._version || 0) + 1;
       this._observer?.disconnect();
       this._observer = null;
-      if (this._temp) getVisitorAccess(wx).release(this._temp);
+      removeTempFile(wx, this._temp);
       this._temp = '';
     },
     refresh() {
@@ -48,22 +48,25 @@ Component({
     },
     async fetchFile(source) {
       const version = this._version;
-      const access = getVisitorAccess(wx);
+      const platform = wx;
       try {
-        const path = await access.download(source);
-        if (!this._attached || version !== this._version) { access.release(path); return; }
+        const path = await downloadPublicMedia(platform, source);
+        if (!this._attached || version !== this._version) {
+          removeTempFile(platform, path);
+          return;
+        }
         this._temp = path;
         this.setData({ localPath: path, webp: imageUsesWebp(source) });
         this.triggerEvent('downloaded', { source, path });
-      } catch (cause) {
-        if (this._attached && version === this._version && cause.kind !== 'cancelled') this.triggerEvent('error');
+      } catch (_) {
+        if (this._attached && version === this._version) this.triggerEvent('error');
       }
     },
     imageLoaded(event) {
-      if (this.data.localPath && event.currentTarget.dataset.file === this.data.localPath) this.triggerEvent('load', event.detail);
+      if (this._attached && this.data.localPath && event.currentTarget.dataset.file === this.data.localPath) this.triggerEvent('load', event.detail);
     },
     imageFailed(event) {
-      if (this.data.localPath && event.currentTarget.dataset.file === this.data.localPath) this.triggerEvent('error', event.detail);
+      if (this._attached && this.data.localPath && event.currentTarget.dataset.file === this.data.localPath) this.triggerEvent('error', event.detail);
     },
   },
 });

@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 
-def test_live_projection(mysql_engine, monkeypatch, tmp_path, visitor_headers):
+def test_live_projection(mysql_engine, monkeypatch, tmp_path):
     """Keep public product images consistent across both snapshots and legacy clients."""
     monkeypatch.setenv("DATABASE_URL", mysql_engine.url.render_as_string(hide_password=False))
     monkeypatch.setenv("ASSET_ROOT", str(tmp_path))
@@ -62,8 +62,6 @@ def test_live_projection(mysql_engine, monkeypatch, tmp_path, visitor_headers):
         db.execute(text("INSERT INTO draft(item_id,body,edited_by) VALUES (:p, JSON_OBJECT('name','非公开稿'), :a)"), {"p": product, "a": actor})
     try:
         with TestClient(app, base_url="https://showcase.test") as visitor:
-            assert visitor.get("/api/public/catalog").status_code == 401
-            visitor.headers.update(visitor_headers)
             tags = visitor.get("/api/public/catalog", params={"board_id": str(board)}).json()
             assert tags["counts"][str(board)] == tags["counts"][str(first)] == tags["counts"][str(second)] == 1
             listing = visitor.get("/api/public/products", params={"board_id": str(board), "q": "FORM-72"}).json()
@@ -112,8 +110,8 @@ def test_live_projection(mysql_engine, monkeypatch, tmp_path, visitor_headers):
                 assert image.size == (320, 320)
             validator = {"If-None-Match": generated.headers["etag"]}
             fresh = visitor.get(fallback, headers=validator)
-            assert fresh.status_code == 200 and fresh.content == generated.content
-            assert fresh.headers["cache-control"] == "private, no-store"
+            assert fresh.status_code == 304 and fresh.content == b""
+            assert fresh.headers["cache-control"] == "private, no-cache"
             for withdrawn in (thumbnail_url, variant_url, detail_url):
                 assert visitor.get(withdrawn).status_code == 404
             assert visitor.get(cover_url).content == images["green"][1]

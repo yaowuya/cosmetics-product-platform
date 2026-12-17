@@ -7,7 +7,7 @@ export async function copyText(value:string):Promise<boolean> {
 export function goBack(fallback: string) {
   const source = document.referrer ? new URL(document.referrer) : undefined;
   const route = source?.pathname.replace(/\/$/, '').toLowerCase();
-  // Login replaces the current entry. Its same-origin referrer can still precede offsite history.
+  // 直达分享可能来自外站，只有实际来自目录时才使用浏览器历史。
   if (source?.origin === window.location.origin && (route === fallback || route === `/pages${fallback}`) && history.length > 1) {
     history.back();
   } else {

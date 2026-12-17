@@ -1,5 +1,4 @@
-<block wx:if="{{visitorLoaded}}">
-<view class="screen catalog-screen {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
+<view class="screen catalog-screen">
   <view wx:if="{{configPhase === 'loading'}}" class="notice">正在加载目录…</view>
   <view wx:elif="{{configPhase === 'error'}}" class="notice">
     <text class="notice-title">{{configMessage}}</text><button class="soft-button" bindtap="onRetry">重试</button>
@@ -75,9 +74,4 @@
       </scroll-view>
     </view>
   </block>
-</view>
-</block>
-<view wx:if="{{!visitorReady}}" class="notice visitor-checking">
-  <text>{{visitorMessage || '正在确认访问权限…'}}</text>
-  <button wx:if="{{visitorMessage}}" class="soft-button" bindtap="onVisitorRetry">重试</button>
 </view>

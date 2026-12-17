@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { resolveOrigin } = require('../lib/config');
-const publicApi = require('../lib/public-api');
 const { openCatalog } = require('../lib/catalog-entry');
+const origin = resolveOrigin('develop');
 const id = '9007199254740999';
 const response = (page, ids, total = ids.length) => ({ page, page_size:20, total, items:ids.map(value => ({id:value,body:{name:`产品${value}`,brand_name:`案例${value}`}})) });
 const event = dataset => ({ currentTarget:{dataset} });
@@ -13,13 +13,8 @@ function harness(route, decide, overrides = {}) {
   const calls = [], actions = [];
   global.wx = {
     getAccountInfoSync: () => ({ miniProgram:{envVersion:'develop'} }),
-    getStorageSync: () => ({ origin: resolveOrigin('develop'), token: 'T'.repeat(43), expiresAt: new Date(Date.now() + 60000).toISOString() }),
     request(options) {
       const url = new URL(options.url);
-      if (url.pathname === '/api/public/access/me') {
-        options.success({ statusCode: 200, data: { login: 'page-test' } });
-        return;
-      }
       calls.push(url);
       Promise.resolve().then(() => decide(url)).then(result => {
         if (result instanceof Error) options.fail();
@@ -28,6 +23,7 @@ function harness(route, decide, overrides = {}) {
       },() => options.fail());
     },
     navigateTo: options => actions.push(['navigateTo',options.url]),
+    reLaunch: options => actions.push(['reLaunch',options.url]),
     navigateBack: options => { actions.push(['navigateBack',options.delta]); options.fail(); },
     switchTab: options => { actions.push(['switchTab',options.url]); options.success?.(); },
     pageScrollTo: () => {}, stopPullDownRefresh: () => {},
@@ -51,10 +47,7 @@ function harness(route, decide, overrides = {}) {
   };
   const script = resolve(__dirname,'../pages',route,'index.js');
   delete require.cache[script];
-  const original = publicApi.pageApi;
-  // Inject a test origin only for the page registration, then restore the production export.
-  publicApi.pageApi = platform => publicApi.createPublicApi({ origin:'https://published.example.cn', request: options => platform.request(options) });
-  try { require(script); } finally { publicApi.pageApi = original; }
+  require(script);
   return { page,calls,actions };
 }
 
@@ -117,7 +110,7 @@ test('medical and export boards retain the square image, product name and suppli
     assert.equal(page.data.board,card.board);
     assert.equal(page.data.items.length,1);
     const { id,name,short,image } = page.data.items[0];
-    assert.deepEqual({id,name,short,image},{id:card.id,name:card.name,short:card.short,image:`https://published.example.cn${card.image}`});
+    assert.deepEqual({id,name,short,image},{id:card.id,name:card.name,short:card.short,image:`${origin}${card.image}`});
   }
 });
 
@@ -241,7 +234,7 @@ for (const oldRead of ['pending','cached']) {
 
     revising = true;
     const returning = page.onShow();
-    // The authorized page must finish its foreground session check before the new observer sees a row.
+    // The observer must accept a visible row while the new list is still pending.
     await new Promise(setImmediate);
     const visibleRow = {id:`product-${id}`,intersectionRatio:1};
     intersect(visibleRow);
@@ -478,14 +471,14 @@ test('catalog uses bundled board icons and falls back when the current upload fa
     })), counts:{} };
   });
   await page.onLoad();
-  const oldUpload = `https://published.example.cn${uploaded}`;
+  const oldUpload = `${origin}${uploaded}`;
   assert.equal(page.data.boards[0].displayIcon,oldUpload);
   assert.deepEqual(page.data.boards.slice(1).map(board => board.displayIcon),
     ['snowflake','shield','bubbles','globe','briefcase'].map(name => `/assets/catalog/${name}.png`));
 
   uploaded = '/api/public/media/62';
   await page.onRefresh();
-  const currentUpload = `https://published.example.cn${uploaded}`;
+  const currentUpload = `${origin}${uploaded}`;
   page.onBoardIconError(event({id:'1',src:oldUpload}));
   assert.equal(page.data.boards[0].displayIcon,currentUpload);
   page.onBoardIconError(event({id:'1',src:currentUpload}));
@@ -519,7 +512,6 @@ test('catalog falls back from a thumbnail only to its independent square origina
   const thumbnailPath = `${originalPath}/thumbnail`;
   const wideCover = '/api/public/media/63';
   const generatedPath = `${wideCover}/catalog-thumbnail`;
-  const origin = 'https://published.example.cn';
   const { page } = harness('catalog', url => {
     if (url.pathname.endsWith('/catalog')) return directory(url);
     return { ...response(1,[id,'72','73','74','75','76']), items:[
@@ -574,6 +566,33 @@ test('catalog falls back from a thumbnail only to its independent square origina
   page.onUnload();
 });
 
+test('an anonymous product deep link preserves its ID and loads published content without redirecting', async () => {
+  const { page, calls, actions } = harness('product', () => ({ id, body: { name: '公开面霜' } }));
+  await page.onLoad({ id });
+  await page.onShow?.();
+  assert.deepEqual(calls.map(url => url.pathname), [`/api/public/products/${id}`]);
+  assert.equal(page.data.phase, 'ready');
+  assert.equal(page.data.detail.name, '公开面霜');
+  assert.deepEqual(actions, []);
+  page.onUnload();
+});
+
+test('a legacy server denial shows the ordinary detail error and can be retried after the server update', async () => {
+  let published = false;
+  const { page, calls, actions } = harness('product', () => published ? { id, body: { name: '公开面霜' } } : 401);
+  await page.onLoad({ id });
+  assert.equal(page.data.phase, 'error');
+  assert.equal(page.data.detail, null);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(actions, []);
+
+  published = true;
+  await page.onRetry();
+  assert.equal(page.data.phase, 'ready');
+  assert.equal(calls.length, 2);
+  page.onUnload();
+});
+
 test('product re-reads the current publication and never substitutes the previous detail for 404', async () => {
   let live = true;
   const originalCover = '/api/public/media/62';
@@ -582,7 +601,7 @@ test('product re-reads the current publication and never substitutes the previou
   }} : 404);
   await page.onLoad({id});
   assert.equal(page.data.detail.codes[0].code,'A-44');
-  assert.equal(page.data.detail.image,`https://published.example.cn${originalCover}`);
+  assert.equal(page.data.detail.image,`${origin}${originalCover}`);
   page.onCopyFormula(event({index:0}));
   assert.equal(page.data.fallback,'A-44');
   live = false;
@@ -600,7 +619,7 @@ test('medical detail enables WebP for a generated-only square cover', async t =>
   const {page} = harness('product', () => ({id,body:{product_template:'medical',catalog_thumbnail_url:thumbnail}}));
   t.after(() => page.onUnload());
   await page.onLoad({id});
-  assert.equal(page.data.detail.image,`https://published.example.cn${thumbnail}`);
+  assert.equal(page.data.detail.image,`${origin}${thumbnail}`);
   assert.equal(page.data.detail.squareCover,true);
 
   const markup = readFileSync(resolve(__dirname,'../pages/product/index.wxml'),'utf8');
@@ -620,7 +639,7 @@ test('export detail does not render a stored cover or reuse the catalog square',
   await page.onLoad({id});
   assert.equal(page.data.detail.image,'');
   assert.equal(page.data.detail.squareCover,false);
-  assert.deepEqual(page.data.detail.gallery,gallery.map(url => `https://published.example.cn${url}`));
+  assert.deepEqual(page.data.detail.gallery,gallery.map(url => `${origin}${url}`));
   assert.deepEqual(page.data.detail.fields.map(field => field.label),['功效','配方编码','核心成分','产品描述']);
   page.onUnload();
 });
@@ -640,7 +659,6 @@ test('copy selects only the chosen published formula from the standard detail', 
 
 test('the twentieth gallery original can fail independently and reset on retry', async () => {
   const urls = Array.from({length:20}, (_, index) => `/api/public/media/${67 + index}`);
-  const origin = 'https://published.example.cn';
   const { page } = harness('product', () => ({id,body:{
     cover_asset_url:'/api/public/media/66',detail_asset_urls:urls,
   }}));
@@ -875,72 +893,6 @@ test('Hot New prefetches only the next poster and waits for it before rotating',
   page.selectPoster(event({index:3}));
   assert.equal(page.data.current,3);
   assert.deepEqual(mounted(),[first,second,fourth]);
-  page.onUnload();
-});
-
-/** Drive the login page with a recorded sign-in so the guard can be observed without a network call. */
-function loginPage(t) {
-  const visitorAccess = require('../lib/visitor-access');
-  const original = visitorAccess.getVisitorAccess;
-  const attempts = [];
-  let granted = false;
-  visitorAccess.getVisitorAccess = () => ({
-    signIn(login, password) { attempts.push({ login, password }); return Promise.resolve(granted); },
-  });
-  t.after(() => { visitorAccess.getVisitorAccess = original; });
-  const { page, actions } = harness('login', () => ({}));
-  page.onLoad({});
-  return { page, actions, attempts, grant() { granted = true; } };
-}
-
-test('login refuses a visitor account that is not an 11-digit mainland mobile number', async t => {
-  const { page, attempts } = loginPage(t);
-  for (const login of ['reader', '1380013800', '138001380001', '12800138000', '23800138000',
-    '+8613800138000', '138 0013 8000', '138-0013-8000', '１３８００１３８０００']) {
-    page.inputLogin({ detail: { value: login } });
-    page.inputPassword({ detail: { value: '012345' } });
-    await page.submit();
-    assert.equal(page.data.message, '请填写手机号和六位数字密码。');
-    assert.equal(page.data.submitting, false);
-    assert.equal(page.data.password, '012345');
-    assert.deepEqual(attempts, []);
-  }
-  page.onUnload();
-});
-
-test('login does not send the phone number before both agreements are accepted', async t => {
-  const { page, attempts } = loginPage(t);
-  page.inputLogin({ detail: { value: '13800138000' } });
-  page.inputPassword({ detail: { value: '012345' } });
-  await page.submit();
-  assert.deepEqual(attempts, []);
-  assert.match(page.data.message, /用户服务协议/);
-  assert.match(page.data.message, /隐私政策/);
-  assert.equal(page.data.agreed, false);
-  page.toggleAgree();
-  assert.equal(page.data.agreed, true);
-  await page.submit();
-  assert.deepEqual(attempts, [{ login: '13800138000', password: '012345' }]);
-  const agreement = readFileSync(resolve(__dirname, '../pages/agreement/index.wxml'), 'utf8');
-  const privacy = readFileSync(resolve(__dirname, '../pages/privacy/index.wxml'), 'utf8');
-  assert.match(agreement, /手机号/);
-  assert.match(privacy, /勾选同意并点击登录之前/);
-  assert.match(privacy, /确认你是已授权的访问者/);
-  assert.match(privacy, /不用于广告或营销推送/);
-  assert.match(privacy, /48 小时/);
-  page.onUnload();
-});
-
-test('login submits a trimmed 11-digit mainland mobile number with a six-digit password', async t => {
-  const { page, actions, attempts, grant } = loginPage(t);
-  grant();
-  page.toggleAgree();
-  page.inputLogin({ detail: { value: ' 13800138000 ' } });
-  page.inputPassword({ detail: { value: '012345' } });
-  await page.submit();
-  assert.deepEqual(attempts, [{ login: '13800138000', password: '012345' }]);
-  assert.equal(page.data.message, '');
-  assert.deepEqual(actions.at(-1), ['switchTab', '/pages/home/index']);
   page.onUnload();
 });
 

@@ -222,8 +222,10 @@ def test_disable_and_reset_revoke_both_client_sessions(visitor_manager_context, 
         bearer = {"Authorization": f"Bearer {token}"}
         assert native.get(ME, headers=bearer).status_code == 200
         assert manager.patch(target, headers=headers, json={"enabled": False}).status_code == 200
-        assert browser.get("/api/public/catalog").status_code == 401
-        assert native.get("/api/public/media/1/thumbnail", headers=bearer).status_code == 401
+        assert browser.get(ME).status_code == 401
+        assert native.get(ME, headers=bearer).status_code == 401
+        # Revoking an old client session does not close the published catalog.
+        assert browser.get("/api/public/catalog").status_code == 200
         assert manager.patch(target, headers=headers, json={"enabled": True}).status_code == 200
         assert native.get(ME, headers=bearer).status_code == 401
 

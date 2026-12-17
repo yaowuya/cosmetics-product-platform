@@ -3,16 +3,6 @@ import {createHarness,button,field} from './prd-harness.mjs';
 const [stage,dir]=process.argv.slice(2);
 assert.ok(['setup','public','catalog','revisions','products','item-wizards','governance','audit'].includes(stage)&&dir,'Expected a stage and private QA run directory');
 const h=await createHarness(stage,dir);
-let pageVisitor;
-
-/** Use actual visitor sessions for legacy assertions about readable published material. */
-async function authorizePublishedPages(){
-  pageVisitor=await h.issueVisitor(h.visitorPhone());
-  await h.enableVisitor(pageVisitor,true);
-  await h.loginVisitor(h.V,pageVisitor);
-  await h.loginVisitor(h.V2,pageVisitor);
-}
-
 /** Capture public content by navigating the actual H5 pages; keep only stable, non-secret observations. */
 async function publicSummary(page,origin){
   await page.goto(origin+'/catalog');await page.locator('.board-tabs button').first().waitFor();const names=await page.locator('.board-tabs button').allTextContents();
@@ -44,7 +34,6 @@ async function setup(){
       else {await field(e,'邮箱（选填）').fill('qa-contact@example.invalid');}
       await h.save(e);await h.publish(p,addr);
     }
-    await authorizePublishedPages();
     await h.open(h.V,'/catalog');await h.V.locator('.board-tabs button').first().waitFor();
     assert.deepEqual(await h.V.locator('.board-tabs button').allTextContents(),['护肤','彩妆','香氛']);
     assert.equal(await h.V.locator('.catalog-cover').count(),0);
@@ -66,7 +55,6 @@ async function audit(){
   });
 }
 try{
- if(['catalog','revisions','audit'].includes(stage))await authorizePublishedPages();
  if(stage==='setup')await setup();
  if(stage==='catalog')await(await import('./prd-catalog.e2e.mjs')).runCatalog(h);
  if(stage==='public')await(await import('./prd-public.e2e.mjs')).runPublic(h);
@@ -75,8 +63,6 @@ try{
    h.require(h.places?.a&&h.places?.b&&h.places?.c,'需要成功的一次性企业目录配置');
    h.A=await h.newPage('A');
    await h.roles();
-   // Draft and unlisted-item checks require an authenticated visitor to reach the 404 response.
-   await authorizePublishedPages();
    if(stage==='products')await(await import('./prd-products.e2e.mjs')).runProducts(h);else await(await import('./prd-governance.e2e.mjs')).runGovernance(h);
  }
  if(stage==='item-wizards'){
@@ -87,7 +73,6 @@ try{
 }catch(e){console.error('Stage interrupted before completion:',e.name,String(e.message).replace(/(fill\()[^)]*/g,'$1[private]').slice(0,400));process.exitCode=2;}
 finally{
  try{
-   if(pageVisitor)await h.runCase('VISITOR-CLEANUP',()=>h.enableVisitor(pageVisitor,false));
    if(h.results.some(result=>result.status==='FAIL'))process.exitCode=1;
  }finally{await h.browser.close();}
  console.log('Terminal case records:',h.results.length, 'browser',h.version);

@@ -13,17 +13,15 @@ function client(respond) {
 }
 
 for (const envVersion of ['develop', 'trial', 'release']) {
-  test(`${envVersion} reads published posters and catalog from the online HTTPS origin`, async () => {
+  test(`${envVersion} reads published posters and catalog anonymously from the configured HTTPS origin`, async () => {
     const onlineOrigin = 'https://www.zhongwuya.site';
-    const token = 'T'.repeat(43);
     const posters = { poster_asset_urls: ['/api/public/media/6'] };
     const catalog = { nodes: [], counts: {} };
     const calls = [];
     const api = pageApi({
       getAccountInfoSync: () => ({ miniProgram: { envVersion } }),
-      getStorageSync: () => ({ origin: resolveOrigin(envVersion), token, expiresAt: new Date(Date.now() + 60000).toISOString() }),
       request({ method, url, header, success }) {
-        calls.push({ method, url, authorization: header.Authorization });
+        calls.push({ method, url, header });
         success({ statusCode: 200, data: url.endsWith('/pages/home') ? { page: 'home', body: posters } : catalog });
       },
     });
@@ -31,8 +29,8 @@ for (const envVersion of ['develop', 'trial', 'release']) {
     assert.deepEqual(await api.page('home'), posters);
     assert.deepEqual(await api.catalog(), catalog);
     assert.deepEqual(calls, [
-      { method: 'GET', url: `${onlineOrigin}/api/public/pages/home`, authorization: `Bearer ${token}` },
-      { method: 'GET', url: `${onlineOrigin}/api/public/catalog`, authorization: `Bearer ${token}` },
+      { method: 'GET', url: `${onlineOrigin}/api/public/pages/home`, header: { Accept: 'application/json' } },
+      { method: 'GET', url: `${onlineOrigin}/api/public/catalog`, header: { Accept: 'application/json' } },
     ]);
     assert.equal(api.mediaUrl(posters.poster_asset_urls[0]), `${onlineOrigin}/api/public/media/6`);
   });
@@ -50,6 +48,34 @@ test('a misconfigured release does not inherit develop or use IP, paths or arbit
     'https://user@showcase.example.com', `${origin}?path=`, 'https://demo.localhost', 'https://127.0.0.1.nip.io:123']) {
     assert.equal(resolveOrigin('release', { release: value }), '', value);
   }
+});
+
+test('the native transport preserves a legacy server denial without consulting a stored token', async () => {
+  const calls = [];
+  let storageReads = 0;
+  const api = pageApi({
+    getAccountInfoSync: () => ({ miniProgram: { envVersion: 'develop' } }),
+    getStorageSync() {
+      storageReads++;
+      return { origin: resolveOrigin('develop'), token: 'T'.repeat(43), expiresAt: new Date(Date.now() + 60000).toISOString() };
+    },
+    request({ url, header, success }) {
+      calls.push({ url, header });
+      success({ statusCode: 401, data: {} });
+    },
+  });
+  await assert.rejects(api.product(largeId), { kind: 'http', status: 401 });
+  assert.deepEqual(calls, [{ url: `${resolveOrigin('develop')}/api/public/products/${largeId}`, header: { Accept: 'application/json' } }]);
+  assert.equal(storageReads, 0);
+});
+
+test('unrecognized native environments cannot issue public requests', async () => {
+  const api = pageApi({
+    getAccountInfoSync: () => ({ miniProgram: { envVersion: 'preview' } }),
+    request() { assert.fail('unknown environment made a request'); },
+  });
+  await assert.rejects(api.page('home'), { kind: 'config' });
+  assert.equal(api.mediaUrl('/api/public/media/6'), '');
 });
 
 test('product search only sends bounded public GET parameters and preserves decimal IDs', async () => {

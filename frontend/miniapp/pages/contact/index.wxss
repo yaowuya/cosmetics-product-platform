@@ -3,8 +3,6 @@
   background: var(--surface);
 }
 
-.contact-screen > .visitor-exit { margin: 20rpx auto 0; }
-
 .contact-header,
 .service-header,
 .service-caption,

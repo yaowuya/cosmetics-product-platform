@@ -1,4 +1,3 @@
-const { guardVisitorPage } = require('../../lib/visitor-access');
 /** Published product directory; the Tab instance owns independent in-memory views per board. */
 const { pageApi } = require('../../lib/public-api');
 const { projectCatalog, selectBoard, inputText, productCard, cardCode } = require('../../lib/model');
@@ -24,7 +23,7 @@ function boardPresentation(name) {
   };
 }
 
-Page(guardVisitorPage('/pages/catalog/index', {
+Page({
   data: {
     configPhase:'loading', configMessage:'',
     imageVersion:0, failedThumbnails:{}, broken:{},
@@ -339,4 +338,4 @@ Page(guardVisitorPage('/pages/catalog/index', {
     this._paging.dispose();
     this._paging = null;
   },
-}));
+});

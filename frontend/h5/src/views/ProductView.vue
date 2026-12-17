@@ -173,7 +173,7 @@ function onCardImageError(event: Event) {
       <component :is="'button'" v-if="!preview" class="mobile-icon" type="button" aria-label="返回产品目录" @click="goBack('/catalog')">‹</component>
       <span v-else class="detail-spacer"></span><span>产品详情</span><span class="detail-spacer"></span>
     </header>
-    <img v-if="detailPhoto" :src="detailPhoto" :alt="display" class="detail-photo" :class="{ 'packaging-photo': squareDetailPhoto }">
+    <img v-if="detailPhoto" :src="detailPhoto" fetchpriority="high" decoding="async" :alt="display" class="detail-photo" :class="{ 'packaging-photo': squareDetailPhoto }">
     <div v-else-if="squareDetailPhoto" class="detail-photo packaging-photo no-image" aria-hidden="true"></div>
     <section class="detail-info">
       <span class="detail-label">产品名称</span><h1>{{ display }}</h1>

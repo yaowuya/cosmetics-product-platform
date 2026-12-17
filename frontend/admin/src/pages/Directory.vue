@@ -210,7 +210,7 @@ onBeforeUnmount(()=>{drawer.value=null;});
  <aside v-if="tab==='edit'&&item" class="preview-panel stack">
   <h2>H5 目录预览</h2>
   <div class="seg" aria-label="预览来源"><button type="button" :aria-pressed="previewSource==='draft'" @click="previewSource='draft'">编辑预览</button><button type="button" :aria-pressed="previewSource==='live'" :disabled="!item.live_id" @click="previewSource='live'">线上版本</button></div>
-  <p v-if="previewSource==='live'" class="muted">线上页面需要访客账号，请在 H5 中登录。</p>
+  <p v-if="previewSource==='live'" class="muted">此处显示已发布的公开目录。</p>
   <iframe v-if="preview" :key="preview" :src="preview" :title="previewSource==='live'?'线上 H5':'已保存目录草稿预览'" referrerpolicy="no-referrer"></iframe>
   <p v-else class="empty">{{previewSource==='live'?'目录发布后可在此查看。':'保存目录草稿后可在此预览。'}}</p>
  </aside>

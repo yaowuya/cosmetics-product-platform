@@ -25,11 +25,7 @@ def test_anonymous_and_invalid_requests_are_rejected_before_any_query():
         forbidden = client.post('/api/admin/login', json={'login': 'test', 'password': 'private-unit-value'})
         assert forbidden.status_code == 403 and 'private-unit-value' not in forbidden.text
         public = '/api/public/products'
-        assert client.get(public).status_code == 401
-        from app.controllers.public.access import require_visitor
-
-        # Exercise routing validation independently of a session database.
-        api.dependency_overrides[require_visitor] = lambda: None
+        # Public parameter validation still precedes any publication query.
         for ident in ('not-an-id', '0', '9223372036854775808'):
             invalid = client.get(public + '/' + ident)
             assert invalid.status_code == 422 and invalid.json()['code'] == 'invalid_input'

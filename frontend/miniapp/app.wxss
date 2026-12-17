@@ -14,7 +14,3 @@ button::after { border:0; }
 .soft-button { min-height:64rpx; display:inline-flex; align-items:center; justify-content:center; padding:8rpx 20rpx; border-radius:999rpx; color:#003354; background:#cee5ff; font-size:24rpx; font-weight:600; }
 .placeholder { display:block; background:var(--surface-low); }
 .selectable-note { color:var(--muted); word-break:break-all; }
-/* Keep a tab's scroll and current media mounted during a foreground session check. */
-.visitor-concealed { visibility:hidden; pointer-events:none; }
-.visitor-checking { position:fixed; inset:0; z-index:30; background:var(--surface); }
-.visitor-exit { margin:20rpx 26rpx 0 auto; display:flex; width:fit-content; }

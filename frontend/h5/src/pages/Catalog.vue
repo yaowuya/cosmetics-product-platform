@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { VisitorGate } from '../visitor-access.ts';
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, shallowRef } from 'vue';
 import { acceptResponse, CATALOG_KEY, PRODUCT_PAGE_SIZE, children, createCardCodeReader, inputText, onCatalogBoardRequest, peekCatalogBoard, prefs, queryFor, refreshVisibleItems, remember, selectBoard, takeCatalogBoard, type BoardView } from '../browse.ts';
 import { publicGet } from '../public-api.ts';
@@ -142,7 +141,6 @@ onDeactivated(() => cardCodeReader.value.dispose());
 onBeforeUnmount(()=>{offCatalogBoardRequest();store();++generation;clearTimeout(debounce);controller?.abort();cardCodeReader.value.dispose();});
 </script>
 <template>
- <VisitorGate>
  <div class="mobile-page"><main class="mobile-main catalog-page" aria-label="产品目录">
   <div v-if="bootError" class="h5-empty" role="alert">{{bootError}} <component :is="'button'" type="button" class="h5-soft" @click="load">重试</component></div>
   <template v-else><div class="catalog-tools"><label class="h5-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
@@ -161,5 +159,4 @@ onBeforeUnmount(()=>{offCatalogBoardRequest();store();++generation;clearTimeout(
   </section></div></template>
  </main><ShowcaseNav current="catalog"/></div>
 
- </VisitorGate>
 </template>

@@ -2,7 +2,7 @@
   "lazyCodeLoading": "requiredComponents",
   "pages": [
     "pages/home/index", "pages/hot-new/index", "pages/catalog/index", "pages/product/index",
-    "pages/cases/index", "pages/case/index", "pages/contact/index", "pages/login/index",
+    "pages/cases/index", "pages/case/index", "pages/contact/index",
     "pages/agreement/index", "pages/privacy/index"
   ],
   "usingComponents": { "access-image": "/components/access-image/index" },

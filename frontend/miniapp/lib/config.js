@@ -34,4 +34,14 @@ function resolveOrigin(version, origins = ORIGINS) {
   return `https://${host}`;
 }
 
-module.exports = { resolveOrigin };
+/** 原生公开请求使用当前微信版本配置的 HTTPS 源。 */
+function getPublicOrigin(platform) {
+  try {
+    const origin = resolveOrigin(platform.getAccountInfoSync().miniProgram.envVersion);
+    return origin.startsWith('https://') ? origin : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+module.exports = { resolveOrigin, getPublicOrigin };

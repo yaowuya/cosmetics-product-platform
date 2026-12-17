@@ -27,9 +27,7 @@ function mount(t, response) {
   };
   global.wx = {
     getAccountInfoSync: () => ({ miniProgram: { envVersion: 'develop' } }),
-    getStorageSync: () => ({ origin, token: 'Q'.repeat(43), expiresAt: new Date(Date.now() + 60000).toISOString() }),
     request({ url, method, success }) {
-      if (url.endsWith('/access/me')) { success({ statusCode: 200, data: { login: 'contact-test' } }); return; }
       requests.push({ url, method });
       const reply = response();
       success(typeof reply === 'number' ? { statusCode: reply, data: {} } : { statusCode: 200, data: reply });
@@ -102,7 +100,7 @@ test('published QR shows two current H5 lines and uses native preview', async t 
   assert.match(trigger, /wx:if="\{\{contact\.qr && !qrFailed\}\}"/);
   const preview = trigger.match(/bindtap="(\w+)"/)?.[1];
   page[preview]();
-  assert.equal(previews.length, 0, 'never preview a bare protected URL');
+  assert.equal(previews.length, 0, 'preview waits for the temporary file');
   const local = 'wxfile://qr-test';
   page.onQrReady({ detail: { source: qr, path: local } });
   page[preview]();
@@ -227,19 +225,8 @@ test('unavailable publication can be retried from the error state', async t => {
   assert.equal(requests.length, 2);
 });
 
-test('Contact places logout after its content and outside the service dialog', () => {
-  const screen = markup.split('<view wx:if="{{selectedCard}}"', 1)[0].trimEnd();
-  assert.match(screen, /<\/view>\s*<button\b[^>]*bindtap="onVisitorLogout"[^>]*>退出登录<\/button>\s*<\/view>$/);
-});
-
-test('Contact centers the logout button horizontally', () => {
-  const styles = readFileSync(resolve(directory, 'index.wxss'), 'utf8');
-  assert.ok(/\.contact-screen\s*>\s*\.visitor-exit\s*\{[^}]*\bmargin:\s*20rpx\s+auto\s+0;/.test(styles),
-    'both horizontal margins should be auto on the Contact page');
-});
-
-test('Contact only exposes service, QR and visitor account actions', () => {
+test('Contact exposes only service and QR actions', () => {
   const buttons = [...markup.matchAll(/<button\b[^>]*\bbindtap="(\w+)"[^>]*>/g)].map(match => match[1]);
-  assert.deepEqual(new Set(buttons), new Set(['openService', 'previewQr', 'retry', 'closeDialog', 'onVisitorLogout', 'onVisitorRetry']));
+  assert.deepEqual(new Set(buttons), new Set(['openService', 'previewQr', 'retry', 'closeDialog']));
   assert.equal(/预约配方师|合作咨询|查看联系方式|复制|拨打|tel:|mailto:/.test(markup), false);
 });

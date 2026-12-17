@@ -1,4 +1,3 @@
-const { guardVisitorPage } = require('../../lib/visitor-access');
 /** 静态服务内容与 H5 一致，商务联系只读取已发布的页面。 */
 const { pageApi } = require('../../lib/public-api');
 const { contactView } = require('../../lib/model');
@@ -20,7 +19,7 @@ const SERVICES = [
 ];
 const EMPTY_CONTACT = { qr: '', hasText: false };
 
-Page(guardVisitorPage('/pages/contact/index', {
+Page({
   data: {
     phase: 'loading', message: '', services: SERVICES,
     contact: EMPTY_CONTACT, qrFailed: false, qrPath: '', selectedCard: null,
@@ -94,4 +93,4 @@ Page(guardVisitorPage('/pages/contact/index', {
     if (!qr || qrFailed || event.currentTarget.dataset.src !== qr) return;
     this.setData({ qrFailed: true, qrPath: '' });
   },
-}));
+});

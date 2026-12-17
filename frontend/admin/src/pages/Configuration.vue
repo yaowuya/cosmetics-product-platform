@@ -53,7 +53,7 @@ onMounted(refresh);
  </section><aside class="preview-panel stack">
   <h2>H5 预览</h2>
   <div class="seg" aria-label="预览来源"><button type="button" :aria-pressed="previewSource==='draft'" @click="previewSource='draft'">编辑预览</button><button v-if="liveVisitorPath" type="button" :aria-pressed="previewSource==='live'" :disabled="!item.live_id" @click="previewSource='live'">线上版本</button></div>
-  <p v-if="previewSource==='live'" class="muted">线上页面需要访客账号，请在 H5 中登录。</p>
+  <p v-if="previewSource==='live'" class="muted">此处显示已发布的公开页面。</p>
   <p v-else-if="dirty" class="muted">仅预览已保存的草稿。</p>
   <iframe v-if="preview" :key="preview" :src="preview" :title="previewSource==='live'?'线上 H5':'当前页面配置的草稿预览'" referrerpolicy="no-referrer"></iframe>
   <p v-else class="empty">{{previewSource==='live'?'页面发布后可在此查看。':'先保存草稿，再预览页面。'}}</p>

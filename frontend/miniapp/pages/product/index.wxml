@@ -1,5 +1,4 @@
-<block wx:if="{{visitorLoaded}}">
-<view class="screen product-detail {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}">
+<view class="screen product-detail">
   <view wx:if="{{phase === 'loading'}}" class="notice">正在加载产品…</view>
   <view wx:elif="{{phase !== 'ready'}}" class="notice">
     <text class="notice-title">{{message || '暂无展示产品'}}</text>
@@ -40,9 +39,4 @@
     </view>
     <button class="soft-button detail-back" bindtap="onBack">返回产品目录</button>
   </block>
-</view>
-</block>
-<view wx:if="{{!visitorReady}}" class="notice visitor-checking">
-  <text>{{visitorMessage || '正在确认访问权限…'}}</text>
-  <button wx:if="{{visitorMessage}}" class="soft-button" bindtap="onVisitorRetry">重试</button>
 </view>

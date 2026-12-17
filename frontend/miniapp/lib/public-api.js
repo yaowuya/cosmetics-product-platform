@@ -1,9 +1,16 @@
-/** Map the published projection through the native visitor's authenticated transport. */
-const { getVisitorAccess, validId } = require('./visitor-access');
+/** Map published JSON from the configured public origin. */
+const { getPublicOrigin } = require('./config');
 const { createOpeningRetry } = require('./opening-retry');
 const PAGES = ['home', 'catalog', 'cases', 'contact'];
 const PAGE_SIZE = 20;
 const MEDIA_PREFIX = '/api/public/media/';
+const MAX_ID = '9223372036854775807';
+
+/** Validate decimal wire identifiers without rounding a BIGINT in JS. */
+function validId(id) {
+  return typeof id === 'string' && id === id.trim() && /^[1-9][0-9]{0,18}$/.test(id)
+    && (id.length < MAX_ID.length || id <= MAX_ID);
+}
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -41,7 +48,7 @@ function createPublicApi({ request, origin }) {
             else if (!record(data)) reject(problem('contract'));
             else resolve(data);
           },
-          fail(error) { reject(error?.kind === 'cancelled' ? error : problem('network')); },
+          fail() { reject(problem('network')); },
         });
       } catch (_) {
         reject(problem('network'));
@@ -118,10 +125,8 @@ function createPublicApi({ request, origin }) {
     catalogThumbnailUrl: value => variantUrl(value, '/catalog-thumbnail') };
 }
 
-/** Bind the JSON projection to this installation's authenticated visitor transport. */
 function pageApi(platform) {
-  const access = getVisitorAccess(platform);
-  return createPublicApi({ origin: access.origin, request: access.read });
+  return createPublicApi({ origin: getPublicOrigin(platform), request: options => platform.request(options) });
 }
 
 module.exports = { createPublicApi, pageApi, validId };

@@ -1,4 +1,3 @@
-const { guardVisitorPage } = require('../../lib/visitor-access');
 /** 热门新品展示公开海报，切换 Tab 时保留阅读位置。 */
 const { pageApi } = require('../../lib/public-api');
 const { MAX_RETRIES } = require('../../lib/opening-retry');
@@ -9,7 +8,7 @@ const IDLE_MS = 4000;
 
 const nextPosterIndex = (current, count) => (current + 1) % count;
 
-Page(guardVisitorPage('/pages/hot-new/index', {
+Page({
   data: { phase: 'loading', message: '', posters: [], current: 0, mountedPosters: {}, posterVersion: 0 },
 
   /** 启动时自动重试首页读取；成功后仅在所有首屏海报都失效时再试图片。 */
@@ -219,4 +218,4 @@ Page(guardVisitorPage('/pages/hot-new/index', {
       if (this._canAdvance()) this._goTo(nextPosterIndex(this.data.current,this.data.posters.length));
     }, IDLE_MS);
   },
-}));
+});

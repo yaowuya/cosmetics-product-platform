@@ -100,16 +100,6 @@ export async function createHarness(stage,directory) {
     await row.getByText(enabled?'已启用':'已停用',{exact:true}).waitFor();
   };
 
-  /** Authenticate an independent browser visitor through the published login form. */
-  h.loginVisitor=async (page,visitor,target='/catalog',status=200)=>{
-    await h.open(page,target);
-    await page.getByRole('textbox',{name:'访问账号'}).waitFor();
-    await field(page,'访问账号').fill(visitor.login);
-    await field(page,'访问密码').fill(visitor.pin);
-    await h.observe(page,'POST','/api/public/access/login',()=>button(page,'登录').click(),status);
-    if(status===200)await page.waitForURL(base+target);
-    else await page.getByRole('alert').waitFor();
-  };
   h.upload=async(page,selector,file)=>{assert.ok(file&&path.dirname(fs.realpathSync(file))===fs.realpathSync(path.join(box,'assets')));const input=typeof selector==='number'?page.locator('input[type=file]').nth(selector):selector;const result=await h.observe(page,'POST','/api/admin/media',()=>input.setInputFiles(file),201);await page.waitForFunction(()=>!document.querySelector('input[type=file]:disabled'));return result.json();};
   h.save=async page=>(await h.observe(page,'PUT',/\/draft$/,()=>button(page,'保存草稿').first().click())).json();
   h.check=async(page,address)=>{await h.open(page,address);const tab=page.locator('nav.seg');await button(tab,'发布检查').click();return (await h.observe(page,'POST',/\/check$/,()=>button(page,'检查发布').click())).json();};

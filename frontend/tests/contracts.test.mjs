@@ -9,7 +9,7 @@ test('访客客户端只构造同源且不缓存的 GET', () => {
   assert.equal(publicPath('/api/public/products?q=serum'), '/api/public/products?q=serum');
   assert.throws(() => publicPath('/api/admin/me'));
   assert.throws(() => publicPath('https://other.invalid/api/public/products'));
-  assert.deepEqual(publicRequestOptions(), { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+  assert.deepEqual(publicRequestOptions(), { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error' });
 });
 
 test('管理写请求走同源管理入口并要求防伪值', () => {

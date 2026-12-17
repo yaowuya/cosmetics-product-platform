@@ -19,7 +19,7 @@ const makeupProduct = { name: '验收彩妆精华', code: 'QA-MK-001', short: '�
 const freezeDriedProduct = { name: '验收冻干精华', code: 'QA-FD-001', short: '低温锁鲜，帮助保持活性' };
 const exportProduct = { name: '验收外贸洁面', code: 'QA-EX-001', short: '温和清洁，适合外贸订单' };
 const products = [...skincareProducts, makeupProduct, freezeDriedProduct, exportProduct];
-let detailProductId, makeupProductId, visitor;
+let detailProductId, makeupProductId;
 const productIds = new Map();
 
 /** 业务板块经「新增板块」抽屉创建，返回节点 ID。 */
@@ -41,7 +41,7 @@ async function addChild(page, parentName, name) {
   return (await response.json()).id;
 }
 
-/** 从已登录且同源的访客页读取发布数据，先确认响应成功再解析。 */
+/** 从匿名且同源的访客页读取发布数据，先确认响应成功再解析。 */
 async function published(page, route) {
   assert.equal(new URL(page.url()).origin, base);
   return page.evaluate(async route => {
@@ -92,9 +92,6 @@ async function setup() {
     await h.publish(p, '/admin/directory');
     h.write('nodes.json', { boards: h.boards });
   }
-  visitor = await h.issueVisitor(h.visitorPhone());
-  await h.enableVisitor(visitor, true);
-  await h.loginVisitor(h.V, visitor);
 
   const home = await published(h.V, '/api/public/pages/home');
   if (!home.body?.poster_asset_urls?.length) {
@@ -170,7 +167,7 @@ async function verify() {
     try {
       await h.open(page, '/');
       await page.locator('.home-brands img').first().waitFor();
-      assert.deepEqual(api.paths.filter(path => path !== '/api/public/access/me'), [], '首页仅允许访客会话检查');
+      assert.deepEqual(api.paths, [], '首页静态内容不请求图册或会话');
       assert.deepEqual(await page.locator('main > section').evaluateAll(nodes => nodes.map(node => node.className)),
         ['home-hero', 'home-metrics', 'home-bases', 'home-lines', 'home-brands']);
       assert.deepEqual(await page.locator('.home-hero h1 span').allTextContents(),
@@ -310,7 +307,6 @@ async function verify() {
     }
     assert.equal(originals.length, hashes.size, '需要一一对应的隔离验收素材');
     const page = await h.newPage('V-recovery');
-    await h.loginVisitor(page, visitor);
     const alert = page.getByRole('alert').filter({ hasText: '海报加载失败' });
     const hold = await mkdtemp(path.join(h.box, 'poster-outage-'));
     const moved = [];
@@ -466,24 +462,12 @@ async function verify() {
       ['/admin/pages/home_posters', '/hot-new', '.poster-slide img'],
       ['/admin/pages/business_contact', '/contact', '.contact-business-card'],
     ];
-    // 编辑会话单独打开访客页时仍须经过访客身份校验。
     for (const [address, route, ready] of targets) {
       const live = await openLiveSitePreview(h.E, address, route);
-      await live.getByRole('textbox', { name: '访问账号', exact: true }).waitFor();
-      assert.equal(await live.locator(ready).count(), 0);
+      await live.locator(ready).first().waitFor();
+      assert.equal(await live.getByRole('textbox', { name: '访问账号', exact: true }).count(), 0);
     }
-
-    const editorWithVisitor = await h.newPage('E');
-    try {
-      await h.loginVisitor(editorWithVisitor, visitor);
-      for (const [address, route, ready] of targets) {
-        const live = await openLiveSitePreview(editorWithVisitor, address, route);
-        await live.locator(ready).first().waitFor();
-      }
-    } finally {
-      await editorWithVisitor.context().close();
-    }
-    return '目录、海报和联系配置的线上入口进入真实访客页，访客登录后显示已发布内容';
+    return '线上入口直接显示已发布内容，草稿预览仍要求编辑权限';
   });
 
   await h.runCase('CATALOG', async () => {
@@ -706,7 +690,6 @@ async function verify() {
   await h.runCase('RESPONSIVE', async () => {
     const page = h.V2;
     await page.setViewportSize({ width: 360, height: 620 });
-    await h.loginVisitor(page, visitor);
     for (const [route, ready] of [['/', '.home-hero'], ['/hot-new', '.poster-track'], ['/catalog', '.product-card'], ['/contact', '.contact-business-card']]) {
       await h.open(page, route);
       await page.locator(ready).first().waitFor({ state: 'attached' });
@@ -727,7 +710,6 @@ try {
   if (ready && mode !== '--setup-only') await verify();
 } finally {
   try {
-    if (visitor) await h.runCase('VISITOR-CLEANUP', () => h.enableVisitor(visitor, false));
   } finally {
     await h.browser.close();
   }

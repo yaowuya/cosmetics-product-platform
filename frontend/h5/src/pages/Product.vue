@@ -2,7 +2,6 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { queryValue } from '../browse.ts';
 import { useOpeningGet } from '../use-published-page.ts';
-import { VisitorGate } from '../visitor-access.ts';
 import { message, type PublicItem } from '../../../shared/contracts.ts';
 import ProductView from '../views/ProductView.vue';
 
@@ -35,7 +34,7 @@ function cancelLoad() {
   pending = undefined;
 }
 
-// The access gate discards earlier reads on pagehide, and the cached page does not mount again.
+// 页面隐藏时取消请求；从往返缓存返回时，不会再次触发挂载。
 function restore(event: PageTransitionEvent) {
   if (event.persisted && !item.value && !error.value && !pending) void load();
 }
@@ -52,6 +51,5 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
- <VisitorGate><main class="mobile-detail"><ProductView v-if="item" :item="item" mode="detail"/><div v-else class="h5-empty" :role="error?'alert':'status'">{{error||'正在加载产品…'}} <a v-if="error" href="/catalog" class="h5-soft">返回产品目录</a></div></main>
- </VisitorGate>
+ <main class="mobile-detail"><ProductView v-if="item" :item="item" mode="detail"/><div v-else class="h5-empty" :role="error?'alert':'status'">{{error||'正在加载产品…'}} <a v-if="error" href="/catalog" class="h5-soft">返回产品目录</a></div></main>
 </template>

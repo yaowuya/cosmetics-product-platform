@@ -1,5 +1,4 @@
-<block wx:if="{{visitorLoaded}}">
-<view class="hot-new {{visitorReady ? '' : 'visitor-concealed'}}" aria-hidden="{{!visitorReady}}" bindtouchstart="onTouchStart" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd">
+<view class="hot-new" bindtouchstart="onTouchStart" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd">
   <block wx:if="{{phase === 'ready' && posters.length}}">
     <view class="poster-stage">
       <swiper class="poster-track" current="{{current}}" circular="{{posters.length > 1}}" bindchange="onSlideChange">
@@ -39,9 +38,4 @@
     <view class="notice-title">暂无展示海报</view>
     <button class="soft-button" bindtap="retry">重新加载</button>
   </view>
-</view>
-</block>
-<view wx:if="{{!visitorReady}}" class="notice visitor-checking">
-  <text>{{visitorMessage || '正在确认访问权限…'}}</text>
-  <button wx:if="{{visitorMessage}}" class="soft-button" bindtap="onVisitorRetry">重试</button>
 </view>

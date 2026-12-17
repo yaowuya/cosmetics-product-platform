@@ -14,7 +14,10 @@ from app.core.errors import AppError
 
 def _protect_response(request: Request, response: Response) -> Response:
     access.clear_spent_challenge(request, response)
-    if request.url.path.startswith(("/api/admin/", "/api/public/")):
+    path = request.url.path
+    public_image = (path.startswith("/api/public/media/") and response.status_code in (200, 206, 304)
+                    and response.headers.get("Cache-Control") == public_media.IMAGE_CACHE_CONTROL)
+    if path.startswith(("/api/admin/", "/api/public/")) and not public_image:
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
